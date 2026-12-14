@@ -60,7 +60,7 @@ The standalone executable is output to `build/` and links strictly against nativ
 ## Project Status & Roadmap
 
 - [x] Base C++17 Win32 project architecture, build system, embedded manifest, and unit test harness
-- [ ] `TelemetryEngine` — `GetIfTable2` hardware NIC polling & delta aggregation
+- [x] `TelemetryEngine` — `GetIfTable2` hardware NIC polling & delta aggregation
 - [ ] `TaskbarDocker` — `WS_CHILD` docking, geometry sync, and Floating mode drag/drop
 - [ ] `WidgetRenderer` — Off-screen double-buffered GDI rendering, Light/Dark palettes, DWM rounded corners
 - [ ] `ConfigManager` — `HKCU` Registry load/save & Windows startup registration
