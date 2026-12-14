@@ -1,67 +1,73 @@
 # NetSpeedTaskbar
 
-Native, single-threaded, zero-dependency C++17 Win32 network speed widget for the Windows taskbar.
+![Language](https://img.shields.io/badge/C%2B%2B-17-blue?logo=cplusplus)
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?logo=windows)
+![Dependencies](https://img.shields.io/badge/Runtime%20Dependencies-Zero-brightgreen)
+![Architecture](https://img.shields.io/badge/Win32-Single--Threaded-informational)
 
-See the full specification in [docs/NetSpeedTaskbar — Software Architecture & Design Document (SADD).md](docs/NetSpeedTaskbar%20%E2%80%94%20Software%20Architecture%20%26%20Design%20Document%20%28SADD%29.md).
+A lightweight, native **C++17 Win32** network speed monitor that sits cleanly inside the Windows 10/11 taskbar—no Electron, no .NET runtime, no DLL injection, and zero external dependencies.
 
-## Project Structure
+---
 
-```text
-NetSpeedWidget/
-├── CMakeLists.txt               # CMake 3.20+ C++17 build (MSVC & MinGW)
-├── CMakePresets.json            # Release/Debug presets for MSVC and MinGW
-├── Makefile                     # Direct MinGW / TDM-GCC build (mingw32-make)
-├── docs/                        # Architecture & design documentation (SADD)
-├── include/netspeed/
-│   ├── core/
-│   │   ├── Platform.h           # Windows SDK include wrapper (WIN32_LEAN_AND_MEAN, NOMINMAX)
-│   │   └── Constants.h          # Mutex name, HKCU paths, timer ID, DPI & color-key constants
-│   ├── model/
-│   │   └── Types.h              # Logical ERD entities & enums
-│   ├── config/
-│   │   └── ConfigManager.h      # HKCU Registry persistence & startup key sync
-│   ├── telemetry/
-│   │   └── TelemetryEngine.h    # GetIfTable2 polling, delta clamping, speed formatting
-│   ├── taskbar/
-│   │   └── TaskbarDocker.h      # Shell_TrayWnd / TrayNotifyWnd docking & TaskbarCreated recovery
-│   ├── ui/
-│   │   └── WidgetRenderer.h     # DPI-scaled GDI rendering, double-buffering, theme palettes
-│   └── app/
-│       └── AppController.h      # wWinMain lifecycle, single-instance mutex, WndProc, timer, menus
-├── src/                         # Module implementations matching include/netspeed/
-├── resources/
-│   ├── resource.h               # Menu & version resource IDs
-│   ├── NetSpeedTaskbar.manifest # PerMonitorV2 DPI awareness + asInvoker UAC manifest
-│   └── NetSpeedTaskbar.rc       # Embedded manifest & VS_VERSION_INFO
-├── scripts/
-│   ├── build_mingw.ps1          # Direct MinGW / TDM-GCC PowerShell build & test script
-│   └── build_msvc.bat           # Direct MSVC x64 Release build script
-└── tests/                       # Zero-dependency C++17 unit tests
+## Features
+
+- **Native Taskbar Docking** — Integrates directly into `Shell_TrayWnd` via user-space `WS_CHILD` parenting with an automatic **Floating Mode** (`WS_POPUP`) fallback and automatic recovery if `explorer.exe` restarts (`TaskbarCreated`).
+- **Real-Time 1 Hz Telemetry** — Polls the Windows kernel MIB table (`GetIfTable2`) on a single thread with minimal CPU and memory overhead.
+- **Accurate Readings** — Filters active physical hardware NICs (excluding loopback and VPN TUN/TAP virtual adapters to prevent double-counting) and clamps anomalies across sleep/hibernation or adapter resets.
+- **Crisp HiDPI & Theme Support** — Per-Monitor V2 DPI awareness, greyscale anti-aliased GDI typography (`ANTIALIASED_QUALITY`), colour-key transparency over Mica/Acrylic taskbars, and automatic Light/Dark mode palettes.
+- **Portable & Non-Invasive** — Single-instance enforcement via a named mutex, user-level `asInvoker` UAC manifest, and zero config files on disk (persisted cleanly under `HKCU\Software\NetSpeedTaskbar`).
+- **Flexible Units & Startup** — Toggle between `B/s` (`KB/s`, `MB/s`) and `bps` (`Kbps`, `Mbps`), Docked/Floating mode, and optional Start with Windows via right-click context menu.
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- **OS**: Windows 10 (1703+) or Windows 11 (x64)
+- **Compiler** (any one of):
+  - Visual Studio 2022 (MSVC + Windows SDK)
+  - MinGW-w64 / TDM-GCC (`g++`, `windres`)
+  - Optional: CMake 3.20+
+
+### Build from Source
+
+**CMake (MSVC x64 Release):**
+
+```powershell
+git clone https://github.com/gaganSharma/NetSpeedTracker.git
+cd NetSpeedTracker
+cmake --preset msvc-release
+cmake --build --preset msvc-release
 ```
 
-## Building
-
-### Option 1: MinGW / TDM-GCC (PowerShell or `mingw32-make`)
+**MinGW / TDM-GCC (PowerShell):**
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build_mingw.ps1 -RunTests
-# or with GNU Make:
-mingw32-make
-mingw32-make test
 ```
 
-### Option 2: CMake (MSVC or MinGW)
-
-```powershell
-cmake --preset msvc-release
-cmake --build --preset msvc-release
-ctest --test-dir build/msvc-release -C Release --output-on-failure
-```
-
-### Option 3: Direct MSVC Release Script
-
-From an **x64 Native Tools Command Prompt for VS 2022**:
+**Direct MSVC Release Script** *(from x64 Native Tools Command Prompt for VS 2022)*:
 
 ```bat
 scripts\build_msvc.bat
 ```
+
+The standalone executable is output to `build/` and links strictly against native Windows system libraries (`iphlpapi`, `dwmapi`, `user32`, `gdi32`, `advapi32`).
+
+---
+
+## Project Status & Roadmap
+
+- [x] Base C++17 Win32 project architecture, build system, embedded manifest, and unit test harness
+- [ ] `TelemetryEngine` — `GetIfTable2` hardware NIC polling & delta aggregation
+- [ ] `TaskbarDocker` — `WS_CHILD` docking, geometry sync, and Floating mode drag/drop
+- [ ] `WidgetRenderer` — Off-screen double-buffered GDI rendering, Light/Dark palettes, DWM rounded corners
+- [ ] `ConfigManager` — `HKCU` Registry load/save & Windows startup registration
+- [ ] `AppController` — Right-click context menu & mode/unit toggles
+
+---
+
+## Documentation
+
+- **[Project & Developer Guide](docs/PROJECT_README.md)** — Directory layout, module map, build presets, testing, and coding standards.

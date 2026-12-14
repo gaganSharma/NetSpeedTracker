@@ -1,0 +1,96 @@
+# NetSpeedTaskbar — Project & Developer Guide
+
+Internal engineering reference for building, navigating, and extending **NetSpeedTaskbar**.
+For full architectural rationale, ERD, and ADRs, see [NetSpeedTaskbar — Software Architecture & Design Document (SADD).md](NetSpeedTaskbar%20%E2%80%94%20Software%20Architecture%20%26%20Design%20Document%20%28SADD%29.md).
+
+## Directory Layout
+
+```text
+NetSpeedWidget/
+├── CMakeLists.txt               # CMake 3.20+ C++17 build (MSVC & MinGW)
+├── CMakePresets.json            # Release/Debug presets for MSVC and MinGW
+├── Makefile                     # Direct MinGW / TDM-GCC build (mingw32-make)
+├── README.md                    # Public GitHub repository README
+├── docs/
+│   ├── PROJECT_README.md        # This developer & project guide
+│   └── NetSpeedTaskbar — Software Architecture & Design Document (SADD).md
+├── include/netspeed/
+│   ├── core/
+│   │   ├── Platform.h           # Windows SDK include wrapper (WIN32_LEAN_AND_MEAN, NOMINMAX)
+│   │   └── Constants.h          # Mutex name, HKCU paths, timer ID, DPI & color-key constants
+│   ├── model/
+│   │   └── Types.h              # Logical ERD entities & enums
+│   ├── config/
+│   │   └── ConfigManager.h      # HKCU Registry persistence & startup key sync
+│   ├── telemetry/
+│   │   └── TelemetryEngine.h    # GetIfTable2 polling, delta clamping, speed formatting
+│   ├── taskbar/
+│   │   └── TaskbarDocker.h      # Shell_TrayWnd / TrayNotifyWnd docking & TaskbarCreated recovery
+│   ├── ui/
+│   │   └── WidgetRenderer.h     # DPI-scaled GDI rendering, double-buffering, theme palettes
+│   └── app/
+│       └── AppController.h      # wWinMain lifecycle, single-instance mutex, WndProc, timer, menus
+├── src/                         # Module implementations mirroring include/netspeed/
+├── resources/
+│   ├── resource.h               # Menu & version resource IDs
+│   ├── NetSpeedTaskbar.manifest # PerMonitorV2 DPI awareness + asInvoker UAC manifest
+│   └── NetSpeedTaskbar.rc       # Embedded manifest & VS_VERSION_INFO
+├── scripts/
+│   ├── build_mingw.ps1          # Direct MinGW / TDM-GCC PowerShell build & test script
+│   └── build_msvc.bat           # Direct MSVC x64 Release build script
+└── tests/                       # Zero-dependency C++17 unit tests
+```
+
+## Module Map
+
+| Module | Header / Source | Responsibility |
+| :--- | :--- | :--- |
+| **AppController** | `include/netspeed/app/AppController.h` · `src/app/AppController.cpp` | Single-instance mutex (`Local\NetSpeedTaskbar_SingleInstance`), PerMonitorV2 DPI setup, Win32 message loop, `WM_TIMER` (1 Hz), context menu |
+| **ConfigManager** | `include/netspeed/config/ConfigManager.h` · `src/config/ConfigManager.cpp` | `HKCU\Software\NetSpeedTaskbar` `REG_DWORD` persistence and `HKCU\...\Run` startup sync |
+| **TelemetryEngine** | `include/netspeed/telemetry/TelemetryEngine.h` · `src/telemetry/TelemetryEngine.cpp` | `GetIfTable2` polling, physical hardware NIC filtering, anomaly clamping (`elapsedSec > 5.0` or counter reset), unit formatting |
+| **TaskbarDocker** | `include/netspeed/taskbar/TaskbarDocker.h` · `src/taskbar/TaskbarDocker.cpp` | `Shell_TrayWnd` / `TrayNotifyWnd` geometry sync (`SWP_NOACTIVATE`), `WS_CHILD` / `WS_POPUP` switching, `TaskbarCreated` recovery |
+| **WidgetRenderer** | `include/netspeed/ui/WidgetRenderer.h` · `src/ui/WidgetRenderer.cpp` | DPI-scaled `ANTIALIASED_QUALITY` fonts, off-screen `BitBlt` double-buffering, `LWA_COLORKEY` (`RGB(1,1,1)`), Light/Dark palettes, DWM corners |
+| **Data Model** | `include/netspeed/model/Types.h` | `UserConfiguration`, `WidgetWindowState`, `DisplayContext`, `NetworkAdapterInfo`, `AdapterReading`, `TelemetrySnapshot`, `FormattedSpeeds` |
+
+## Build Requirements & Toolchain
+
+- **Standard**: C++17 (`UNICODE`, `_UNICODE`, `WIN32_LEAN_AND_MEAN`, `NOMINMAX`)
+- **Runtime Dependencies**: None (statically linked CRT; linked strictly against native Windows system libraries: `iphlpapi`, `dwmapi`, `user32`, `gdi32`, `advapi32`)
+- **Manifest**: Embedded via `resources/NetSpeedTaskbar.rc` (`PerMonitorV2` DPI awareness and `asInvoker` UAC)
+
+### Build Commands
+
+#### 1. MinGW / TDM-GCC (PowerShell or GNU Make)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_mingw.ps1 -RunTests
+# Debug build:
+powershell -ExecutionPolicy Bypass -File scripts\build_mingw.ps1 -DebugBuild -RunTests
+# Or with GNU Make:
+mingw32-make
+mingw32-make test
+```
+
+#### 2. CMake (MSVC or MinGW)
+
+```powershell
+cmake --preset msvc-release
+cmake --build --preset msvc-release
+ctest --test-dir build/msvc-release -C Release --output-on-failure
+```
+
+Available presets in `CMakePresets.json`: `msvc-release`, `msvc-debug`, `mingw-release`, `mingw-debug`.
+
+#### 3. Direct MSVC Release Build
+
+From an **x64 Native Tools Command Prompt for VS 2022**:
+
+```bat
+scripts\build_msvc.bat
+```
+
+## Testing & Code Style
+
+- **Unit Tests**: Pure-logic modules (e.g., `TelemetryEngine::ComputeClampedRate`, `TelemetryEngine::FormatSpeed`) are tested via the zero-dependency runner in `tests/test_main.cpp` and `tests/test_telemetry.cpp`.
+- **Formatting**: Controlled by `.clang-format` (Google-based style, C++17, 4-space indent, 100-column limit).
+- **Warnings**: Keep builds warning-free under `/W4` (MSVC) and `-Wall -Wextra -Wpedantic` (MinGW/GCC).
