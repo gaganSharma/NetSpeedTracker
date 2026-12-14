@@ -5,6 +5,7 @@ BUILD_DIR := build
 OBJ_DIR   := $(BUILD_DIR)/obj
 
 TARGET      := $(BUILD_DIR)/NetSpeedTaskbar.exe
+CLI_TARGET  := $(BUILD_DIR)/netspeed-ctl.exe
 TEST_TARGET := $(BUILD_DIR)/netspeed_tests.exe
 
 INCLUDES := -Iinclude -Iresources
@@ -28,17 +29,28 @@ CORE_SRCS := \
 	src/telemetry/TelemetryEngine.cpp \
 	src/ui/WidgetRenderer.cpp
 
+CLI_CORE_SRCS := \
+	src/cli/DashboardStats.cpp \
+	src/cli/SparklineRenderer.cpp \
+	src/cli/ConsoleSession.cpp \
+	src/cli/CommandCenter.cpp
+
 APP_SRCS  := src/main.cpp
-TEST_SRCS := tests/test_main.cpp tests/test_telemetry.cpp
+CLI_SRCS  := src/cli/main_cli.cpp
+TEST_SRCS := tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp
 
-CORE_OBJS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CORE_SRCS))
-APP_OBJS  := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(APP_SRCS))
-TEST_OBJS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(TEST_SRCS))
-RES_OBJ   := $(OBJ_DIR)/resources/NetSpeedTaskbar.res.o
+CORE_OBJS     := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CORE_SRCS))
+CLI_CORE_OBJS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CLI_CORE_SRCS))
+APP_OBJS      := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(APP_SRCS))
+CLI_OBJS      := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CLI_SRCS))
+TEST_OBJS     := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(TEST_SRCS))
+RES_OBJ       := $(OBJ_DIR)/resources/NetSpeedTaskbar.res.o
 
-.PHONY: all release debug test clean
+.PHONY: all cli release debug test clean
 
-all: $(TARGET)
+all: $(TARGET) $(CLI_TARGET)
+
+cli: $(CLI_TARGET)
 
 release:
 	$(MAKE) BUILD=release all
@@ -50,7 +62,11 @@ $(TARGET): $(CORE_OBJS) $(APP_OBJS) $(RES_OBJ)
 	@if not exist "$(subst /,\,$(dir $@))" mkdir "$(subst /,\,$(dir $@))"
 	$(CXX) $(CXXFLAGS) -municode -mwindows $^ -o $@ $(LDFLAGS) $(WIN_LIBS)
 
-$(TEST_TARGET): $(CORE_OBJS) $(TEST_OBJS)
+$(CLI_TARGET): $(CORE_OBJS) $(CLI_CORE_OBJS) $(CLI_OBJS)
+	@if not exist "$(subst /,\,$(dir $@))" mkdir "$(subst /,\,$(dir $@))"
+	$(CXX) $(CXXFLAGS) -municode $^ -o $@ $(LDFLAGS) $(WIN_LIBS)
+
+$(TEST_TARGET): $(CORE_OBJS) $(CLI_CORE_OBJS) $(TEST_OBJS)
 	@if not exist "$(subst /,\,$(dir $@))" mkdir "$(subst /,\,$(dir $@))"
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDFLAGS) $(WIN_LIBS)
 

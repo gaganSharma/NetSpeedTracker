@@ -6,11 +6,11 @@ REM Run from a "x64 Native Tools Command Prompt for VS 2022".
 
 if not exist build\msvc mkdir build\msvc
 
-echo [1/2] Compiling Win32 resources (manifest + version info)...
+echo [1/3] Compiling Win32 resources (manifest + version info)...
 rc /nologo /I resources /fo build\msvc\NetSpeedTaskbar.res resources\NetSpeedTaskbar.rc
 if errorlevel 1 exit /b 1
 
-echo [2/2] Compiling and linking NetSpeedTaskbar.exe...
+echo [2/3] Compiling and linking NetSpeedTaskbar.exe...
 cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
     /I include /I resources ^
@@ -28,5 +28,28 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
 
 if errorlevel 1 exit /b 1
 
-echo Build succeeded: build\msvc\NetSpeedTaskbar.exe
+echo [3/3] Compiling and linking netspeed-ctl.exe...
+cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
+    /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX ^
+    /I include /I resources ^
+    /Fo:build\msvc\ ^
+    /Fe:build\msvc\netspeed-ctl.exe ^
+    src\cli\main_cli.cpp ^
+    src\cli\DashboardStats.cpp ^
+    src\cli\SparklineRenderer.cpp ^
+    src\cli\ConsoleSession.cpp ^
+    src\cli\CommandCenter.cpp ^
+    src\app\AppController.cpp ^
+    src\config\ConfigManager.cpp ^
+    src\taskbar\TaskbarDocker.cpp ^
+    src\telemetry\TelemetryEngine.cpp ^
+    src\ui\WidgetRenderer.cpp ^
+    /link /SUBSYSTEM:CONSOLE ^
+    iphlpapi.lib dwmapi.lib user32.lib gdi32.lib advapi32.lib
+
+if errorlevel 1 exit /b 1
+
+echo Build succeeded:
+echo   - build\msvc\NetSpeedTaskbar.exe
+echo   - build\msvc\netspeed-ctl.exe
 endlocal
