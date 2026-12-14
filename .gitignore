@@ -1,0 +1,30 @@
+# Build outputs
+build/
+out/
+*.exe
+*.dll
+*.lib
+*.a
+*.o
+*.obj
+*.res
+*.pdb
+*.ilk
+*.exp
+
+# CMake artifacts
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+CMakeUserPresets.json
+
+# Visual Studio / VS Code / CLion
+.vs/
+*.sln
+*.vcxproj*
+*.user
+.vscode/ipch/
+.idea/
+compile_commands.json
