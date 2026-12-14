@@ -1,6 +1,7 @@
 param(
     [switch]$DebugBuild,
-    [switch]$RunTests
+    [switch]$RunTests,
+    [switch]$SkipGui
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,24 +26,39 @@ $coreSources = @(
     "src/ui/WidgetRenderer.cpp"
 )
 
+$cliCoreSources = @(
+    "src/cli/DashboardStats.cpp",
+    "src/cli/SparklineRenderer.cpp",
+    "src/cli/ConsoleSession.cpp",
+    "src/cli/CommandCenter.cpp"
+)
+
 $winLibs = @("-liphlpapi", "-ldwmapi", "-luser32", "-lgdi32", "-ladvapi32")
 $linkFlags = @("-static-libgcc", "-static-libstdc++")
 
-Write-Host "[1/3] Compiling Win32 resources..."
-$resObj = Join-Path $objDir "NetSpeedTaskbar.res.o"
-& windres -Iresources resources/NetSpeedTaskbar.rc -O coff -o $resObj
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if (-not $SkipGui) {
+    Write-Host "[1/4] Compiling Win32 resources..."
+    $resObj = Join-Path $objDir "NetSpeedTaskbar.res.o"
+    & windres -Iresources resources/NetSpeedTaskbar.rc -O coff -o $resObj
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "[2/3] Building NetSpeedTaskbar.exe..."
-$appExe = Join-Path $buildDir "NetSpeedTaskbar.exe"
-& g++ @commonFlags -municode -mwindows src/main.cpp @coreSources $resObj -o $appExe @linkFlags @winLibs
+    Write-Host "[2/4] Building NetSpeedTaskbar.exe..."
+    $appExe = Join-Path $buildDir "NetSpeedTaskbar.exe"
+    & g++ @commonFlags -municode -mwindows src/main.cpp @coreSources $resObj -o $appExe @linkFlags @winLibs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Write-Host "Built: $appExe"
+}
+
+Write-Host "[3/4] Building netspeed-ctl.exe..."
+$cliExe = Join-Path $buildDir "netspeed-ctl.exe"
+& g++ @commonFlags -municode src/cli/main_cli.cpp @cliCoreSources @coreSources -o $cliExe @linkFlags @winLibs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Write-Host "Built: $appExe"
+Write-Host "Built: $cliExe"
 
 if ($RunTests) {
-    Write-Host "[3/3] Building and running unit tests..."
+    Write-Host "[4/4] Building and running unit tests..."
     $testExe = Join-Path $buildDir "netspeed_tests.exe"
-    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp @coreSources -o $testExe @linkFlags @winLibs
+    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp @cliCoreSources @coreSources -o $testExe @linkFlags @winLibs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $testExe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

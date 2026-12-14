@@ -28,9 +28,14 @@ NetSpeedWidget/
 │   │   └── TaskbarDocker.h      # Shell_TrayWnd / TrayNotifyWnd docking & TaskbarCreated recovery
 │   ├── ui/
 │   │   └── WidgetRenderer.h     # DPI-scaled GDI rendering, double-buffering, theme palettes
-│   └── app/
-│       └── AppController.h      # wWinMain lifecycle, single-instance mutex, WndProc, timer, menus
-├── src/                         # Module implementations mirroring include/netspeed/
+│   ├── app/
+│   │   └── AppController.h      # wWinMain lifecycle, single-instance mutex, WndProc, timer, menus
+│   └── cli/
+│       ├── DashboardStats.h     # Rolling 60-sample ring buffer, session peaks, averages, byte totals
+│       ├── SparklineRenderer.h  # Pure UTF-8 / ASCII sparkline & single-flush ANSI frame renderer
+│       ├── ConsoleSession.h     # RAII Win32 VT100/UTF-8 console guard, Ctrl+C hook, non-blocking input
+│       └── CommandCenter.h      # CLI arg parser, interactive command bar, 1 Hz dashboard loop
+├── src/                         # Module implementations mirroring include/netspeed/ (plus src/cli/main_cli.cpp)
 ├── resources/
 │   ├── resource.h               # Menu & version resource IDs
 │   ├── NetSpeedTaskbar.manifest # PerMonitorV2 DPI awareness + asInvoker UAC manifest
@@ -51,6 +56,7 @@ NetSpeedWidget/
 | **TaskbarDocker** | `include/netspeed/taskbar/TaskbarDocker.h` · `src/taskbar/TaskbarDocker.cpp` | `Shell_TrayWnd` / `TrayNotifyWnd` geometry sync (`SWP_NOACTIVATE`), `WS_CHILD` / `WS_POPUP` switching, `TaskbarCreated` recovery |
 | **WidgetRenderer** | `include/netspeed/ui/WidgetRenderer.h` · `src/ui/WidgetRenderer.cpp` | DPI-scaled `ANTIALIASED_QUALITY` fonts, off-screen `BitBlt` double-buffering, `LWA_COLORKEY` (`RGB(1,1,1)`), Light/Dark palettes, DWM corners |
 | **Data Model** | `include/netspeed/model/Types.h` | `UserConfiguration`, `WidgetWindowState`, `DisplayContext`, `NetworkAdapterInfo`, `AdapterReading`, `TelemetrySnapshot`, `FormattedSpeeds` |
+| **CLI Command Center (`netspeed-ctl`)** | `include/netspeed/cli/*.h` · `src/cli/*.cpp` | Live 1 Hz ANSI telemetry dashboard (`DashboardStats`, `SparklineRenderer`, `ConsoleSession`, `CommandCenter`), interactive command bar, and `snapshot`/`status` CLI subcommands |
 
 ## Build Requirements & Toolchain
 

@@ -17,6 +17,7 @@ A lightweight, native **C++17 Win32** network speed monitor that sits cleanly in
 - **Crisp HiDPI & Theme Support** — Per-Monitor V2 DPI awareness, greyscale anti-aliased GDI typography (`ANTIALIASED_QUALITY`), colour-key transparency over Mica/Acrylic taskbars, and automatic Light/Dark mode palettes.
 - **Portable & Non-Invasive** — Single-instance enforcement via a named mutex, user-level `asInvoker` UAC manifest, and zero config files on disk (persisted cleanly under `HKCU\Software\NetSpeedTaskbar`).
 - **Flexible Units & Startup** — Toggle between `B/s` (`KB/s`, `MB/s`) and `bps` (`Kbps`, `Mbps`), Docked/Floating mode, and optional Start with Windows via right-click context menu.
+- **Shell Command Center & Live TUI Dashboard (`netspeed-ctl`)** — Native ANSI terminal dashboard with 1 Hz live speeds, rolling sparklines, session peaks/averages/totals, interactive hotkeys & command bar, plus scriptable `snapshot --json` and `status` subcommands.
 
 ---
 
@@ -53,7 +54,21 @@ powershell -ExecutionPolicy Bypass -File scripts\build_mingw.ps1 -RunTests
 scripts\build_msvc.bat
 ```
 
-The standalone executable is output to `build/` and links strictly against native Windows system libraries (`iphlpapi`, `dwmapi`, `user32`, `gdi32`, `advapi32`).
+The standalone executables (`NetSpeedTaskbar.exe` and `netspeed-ctl.exe`) are output to `build/` and link strictly against native Windows system libraries (`iphlpapi`, `dwmapi`, `user32`, `gdi32`, `advapi32`).
+
+### Shell Command Center (`netspeed-ctl`)
+
+```powershell
+# Launch live interactive 1 Hz ANSI dashboard (hotkeys: U, P, R, :, H, Q)
+.\build\netspeed-ctl.exe
+
+# Capture a single live reading as JSON or human-readable output
+.\build\netspeed-ctl.exe snapshot --json
+.\build\netspeed-ctl.exe snapshot --bits
+
+# Check widget process and configuration status
+.\build\netspeed-ctl.exe status
+```
 
 ---
 
@@ -61,6 +76,7 @@ The standalone executable is output to `build/` and links strictly against nativ
 
 - [x] Base C++17 Win32 project architecture, build system, embedded manifest, and unit test harness
 - [x] `TelemetryEngine` — `GetIfTable2` hardware NIC polling & delta aggregation
+- [x] `netspeed-ctl` — Native Shell Command Center & live ANSI telemetry dashboard (sparklines, peaks/totals, CLI subcommands)
 - [ ] `TaskbarDocker` — `WS_CHILD` docking, geometry sync, and Floating mode drag/drop
 - [ ] `WidgetRenderer` — Off-screen double-buffered GDI rendering, Light/Dark palettes, DWM rounded corners
 - [ ] `ConfigManager` — `HKCU` Registry load/save & Windows startup registration
