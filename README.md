@@ -77,10 +77,10 @@ The standalone executables (`NetSpeedTaskbar.exe` and `netspeed-ctl.exe`) are ou
 - [x] Base C++17 Win32 project architecture, build system, embedded manifest, and unit test harness
 - [x] `TelemetryEngine` — `GetIfTable2` hardware NIC polling & delta aggregation
 - [x] `netspeed-ctl` — Native Shell Command Center & live ANSI telemetry dashboard (sparklines, peaks/totals, CLI subcommands)
-- [ ] `TaskbarDocker` — `WS_CHILD` docking, geometry sync, and Floating mode drag/drop
-- [ ] `WidgetRenderer` — Off-screen double-buffered GDI rendering, Light/Dark palettes, DWM rounded corners
-- [ ] `ConfigManager` — `HKCU` Registry load/save & Windows startup registration
-- [ ] `AppController` — Right-click context menu & mode/unit toggles
+- [x] `TaskbarDocker` — `WS_CHILD` docking, geometry sync, and Floating mode fallback & clamping
+- [x] `WidgetRenderer` — Off-screen double-buffered GDI rendering, Light/Dark palettes, DWM rounded corners
+- [x] `ConfigManager` — `HKCU` Registry load/save & Windows startup registration
+- [x] `AppController` — Right-click context menu, mode/unit toggles, and Floating mode drag/drop
 
 ---
 
