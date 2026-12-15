@@ -111,6 +111,7 @@ if(BUILD_TESTING)
         tests/test_cli.cpp
         tests/test_taskbar.cpp
         tests/test_renderer.cpp
+        tests/test_config.cpp
     )
     target_link_libraries(netspeed_tests PRIVATE netspeed_cli_core)
 
