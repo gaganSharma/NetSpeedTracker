@@ -3,12 +3,14 @@
 int RunTelemetryTests();
 int RunCliTests();
 int RunTaskbarTests();
+int RunRendererTests();
 
 int main() {
     int failures = 0;
     failures += RunTelemetryTests();
     failures += RunCliTests();
     failures += RunTaskbarTests();
+    failures += RunRendererTests();
 
     if (failures == 0) {
         std::cout << "All tests passed.\n";

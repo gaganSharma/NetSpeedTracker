@@ -59,7 +59,7 @@ Write-Host "Built: $cliExe"
 if ($RunTests) {
     Write-Host "[4/4] Building and running unit tests..."
     $testExe = Join-Path $buildDir "netspeed_tests.exe"
-    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp tests/test_taskbar.cpp @cliCoreSources @coreSources -o $testExe @linkFlags @winLibs
+    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp @cliCoreSources @coreSources -o $testExe @linkFlags @winLibs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $testExe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
