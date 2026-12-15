@@ -1,27 +1,39 @@
 #include "netspeed/app/AppController.h"
 
-#include "netspeed/core/Constants.h"
 #include "resource.h"
+
+#include <utility>
 
 namespace netspeed::app {
 
+AppController::AppController(std::wstring mutexName, config::ConfigManager configManager)
+    : mutexName_(std::move(mutexName)), configManager_(std::move(configManager)) {}
+
 AppController::~AppController() {
     StopTelemetryTimer();
+    StopRecoveryTimer();
+    if (sentinelHwnd_ != nullptr && IsWindow(sentinelHwnd_)) {
+        DestroyWindow(sentinelHwnd_);
+        sentinelHwnd_ = nullptr;
+    }
     renderer_.Shutdown();
     ReleaseSingleInstanceMutex();
 }
 
 int AppController::Run(HINSTANCE instance, int showCmd) {
-    instance_ = instance;
+    instance_          = instance;
+    userRequestedExit_ = false;
+    (void)showCmd;
 
     if (!AcquireSingleInstanceMutex()) {
         return 0;
     }
 
-    // Embedded manifest declares PerMonitorV2; also reinforce via Win32 API when available.
+    // Embedded manifest declares PerMonitorV2; reinforce via Win32 API when available.
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     config_                     = configManager_.Load();
+    lastSavedConfig_            = config_;
     displayContext_.systemTheme = ui::WidgetRenderer::DetectSystemTheme();
     taskbarCreatedMsg_          = taskbar::TaskbarDocker::RegisterTaskbarCreatedMessage();
 
@@ -30,7 +42,10 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
     latestSpeeds_ =
         telemetry::TelemetryEngine::FormatSnapshot(initialSnapshot, config_.speedUnit);
 
-    if (!RegisterWindowClass(instance_)) {
+    if (!RegisterWindowClasses(instance_)) {
+        return 1;
+    }
+    if (!CreateSentinelWindow(instance_)) {
         return 1;
     }
     if (!CreateWidgetWindow(instance_)) {
@@ -39,13 +54,10 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
 
     taskbarDocker_.RefreshTaskbarGeometry(displayContext_);
     taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
+    renderer_.Initialize(windowState_.hwnd, displayContext_, ResolveEffectiveMode(windowState_));
 
-    const model::DisplayMode activeMode =
-        windowState_.isAttachedToTaskbar ? model::DisplayMode::Docked
-                                         : model::DisplayMode::Floating;
-    renderer_.Initialize(windowState_.hwnd, displayContext_, activeMode);
-
-    ShowWindow(windowState_.hwnd, showCmd);
+    // Never steal foreground focus when appearing on startup.
+    ShowWindow(windowState_.hwnd, SW_SHOWNOACTIVATE);
     UpdateWindow(windowState_.hwnd);
     StartTelemetryTimer();
 
@@ -59,7 +71,10 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
 }
 
 bool AppController::AcquireSingleInstanceMutex() {
-    singleInstanceMutex_ = CreateMutexW(nullptr, TRUE, constants::kMutexName);
+    if (singleInstanceMutex_ != nullptr) {
+        return true;
+    }
+    singleInstanceMutex_ = CreateMutexW(nullptr, TRUE, mutexName_.c_str());
     if (!singleInstanceMutex_) {
         return false;
     }
@@ -71,22 +86,121 @@ bool AppController::AcquireSingleInstanceMutex() {
 }
 
 void AppController::ReleaseSingleInstanceMutex() noexcept {
-    if (singleInstanceMutex_) {
+    if (singleInstanceMutex_ != nullptr) {
         CloseHandle(singleInstanceMutex_);
         singleInstanceMutex_ = nullptr;
     }
 }
 
-bool AppController::RegisterWindowClass(HINSTANCE instance) const {
-    WNDCLASSEXW wc{};
-    wc.cbSize        = sizeof(WNDCLASSEXW);
-    wc.style         = CS_HREDRAW | CS_VREDRAW;
-    wc.lpfnWndProc   = &AppController::StaticWndProc;
-    wc.hInstance     = instance;
-    wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
-    wc.lpszClassName = constants::kWindowClassName;
+CommandOutcome AppController::ReduceCommand(UINT                      commandId,
+                                            model::UserConfiguration& config) noexcept {
+    CommandOutcome outcome{};
 
-    return RegisterClassExW(&wc) != 0;
+    switch (commandId) {
+        case IDM_MODE_DOCKED:
+            if (config.displayMode != model::DisplayMode::Docked) {
+                config.displayMode    = model::DisplayMode::Docked;
+                outcome.configChanged = true;
+                outcome.modeChanged   = true;
+            }
+            break;
+
+        case IDM_MODE_FLOATING:
+            if (config.displayMode != model::DisplayMode::Floating) {
+                config.displayMode    = model::DisplayMode::Floating;
+                outcome.configChanged = true;
+                outcome.modeChanged   = true;
+            }
+            break;
+
+        case IDM_UNIT_BYTES:
+            if (config.speedUnit != model::SpeedUnit::BytesPerSec) {
+                config.speedUnit      = model::SpeedUnit::BytesPerSec;
+                outcome.configChanged = true;
+                outcome.unitChanged   = true;
+            }
+            break;
+
+        case IDM_UNIT_BITS:
+            if (config.speedUnit != model::SpeedUnit::BitsPerSec) {
+                config.speedUnit      = model::SpeedUnit::BitsPerSec;
+                outcome.configChanged = true;
+                outcome.unitChanged   = true;
+            }
+            break;
+
+        case IDM_START_WITH_WINDOWS:
+            config.startWithWindows = !config.startWithWindows;
+            outcome.configChanged   = true;
+            break;
+
+        case IDM_EXIT:
+            outcome.requestExit = true;
+            break;
+
+        default:
+            break;
+    }
+
+    return outcome;
+}
+
+model::DisplayMode AppController::ResolveEffectiveMode(
+    const model::WidgetWindowState& state) noexcept {
+    return state.isAttachedToTaskbar ? model::DisplayMode::Docked : model::DisplayMode::Floating;
+}
+
+bool AppController::ShouldExitOnWidgetDestroy(bool userRequestedExit) noexcept {
+    return userRequestedExit;
+}
+
+bool AppController::RegisterWindowClasses(HINSTANCE instance) const {
+    WNDCLASSEXW widgetClass{};
+    widgetClass.cbSize        = sizeof(WNDCLASSEXW);
+    widgetClass.style         = CS_HREDRAW | CS_VREDRAW;
+    widgetClass.lpfnWndProc   = &AppController::StaticWndProc;
+    widgetClass.hInstance     = instance;
+    widgetClass.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
+    widgetClass.lpszClassName = constants::kWindowClassName;
+
+    if (RegisterClassExW(&widgetClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return false;
+    }
+
+    WNDCLASSEXW sentinelClass{};
+    sentinelClass.cbSize        = sizeof(WNDCLASSEXW);
+    sentinelClass.lpfnWndProc   = &AppController::StaticSentinelWndProc;
+    sentinelClass.hInstance     = instance;
+    sentinelClass.lpszClassName = constants::kSentinelWindowClassName;
+
+    if (RegisterClassExW(&sentinelClass) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        return false;
+    }
+
+    return true;
+}
+
+bool AppController::CreateSentinelWindow(HINSTANCE instance) {
+    // Invisible top-level WS_POPUP window receives HWND_BROADCAST messages (TaskbarCreated,
+    // WM_POWERBROADCAST, WM_ENDSESSION) even while the widget itself is a WS_CHILD of Shell_TrayWnd.
+    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                                constants::kSentinelWindowClassName,
+                                constants::kAppName,
+                                WS_POPUP,
+                                0,
+                                0,
+                                0,
+                                0,
+                                nullptr,
+                                nullptr,
+                                instance,
+                                this);
+    if (!hwnd) {
+        return false;
+    }
+
+    sentinelHwnd_ = hwnd;
+    return true;
 }
 
 bool AppController::CreateWidgetWindow(HINSTANCE instance) {
@@ -114,7 +228,7 @@ bool AppController::CreateWidgetWindow(HINSTANCE instance) {
 }
 
 void AppController::StartTelemetryTimer() {
-    if (windowState_.hwnd) {
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
         SetTimer(windowState_.hwnd,
                  constants::kTelemetryTimerId,
                  static_cast<UINT>(config_.refreshIntervalMs),
@@ -123,9 +237,65 @@ void AppController::StartTelemetryTimer() {
 }
 
 void AppController::StopTelemetryTimer() noexcept {
-    if (windowState_.hwnd) {
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
         KillTimer(windowState_.hwnd, constants::kTelemetryTimerId);
     }
+}
+
+void AppController::StartRecoveryTimer() {
+    if (sentinelHwnd_ != nullptr && IsWindow(sentinelHwnd_)) {
+        SetTimer(sentinelHwnd_,
+                 constants::kRecoveryTimerId,
+                 static_cast<UINT>(constants::kRecoveryIntervalMs),
+                 nullptr);
+    }
+}
+
+void AppController::StopRecoveryTimer() noexcept {
+    if (sentinelHwnd_ != nullptr && IsWindow(sentinelHwnd_)) {
+        KillTimer(sentinelHwnd_, constants::kRecoveryTimerId);
+    }
+}
+
+void AppController::SaveConfigIfDirty() {
+    if (!config::ConfigManager::Equals(config_, lastSavedConfig_)) {
+        if (configManager_.Save(config_)) {
+            lastSavedConfig_ = config_;
+        }
+    }
+}
+
+bool AppController::RecreateWidgetAfterExplorerRestart() {
+    if (userRequestedExit_ || instance_ == nullptr) {
+        return false;
+    }
+
+    // Wait until Shell_TrayWnd exists again when Docked mode is requested.
+    if (config_.displayMode == model::DisplayMode::Docked &&
+        FindWindowW(L"Shell_TrayWnd", nullptr) == nullptr) {
+        return false;
+    }
+
+    if (windowState_.hwnd == nullptr || !IsWindow(windowState_.hwnd)) {
+        windowState_.hwnd                = nullptr;
+        windowState_.parentHwnd          = nullptr;
+        windowState_.isAttachedToTaskbar = false;
+
+        if (!CreateWidgetWindow(instance_)) {
+            return false;
+        }
+    }
+
+    StopRecoveryTimer();
+    displayContext_.systemTheme = ui::WidgetRenderer::DetectSystemTheme();
+    taskbarDocker_.HandleTaskbarCreated(windowState_, displayContext_, config_);
+    renderer_.Initialize(windowState_.hwnd, displayContext_, ResolveEffectiveMode(windowState_));
+
+    ShowWindow(windowState_.hwnd, SW_SHOWNOACTIVATE);
+    UpdateWindow(windowState_.hwnd);
+    StartTelemetryTimer();
+    InvalidateRect(windowState_.hwnd, nullptr, FALSE);
+    return true;
 }
 
 void AppController::OnTimerTick() {
@@ -136,14 +306,12 @@ void AppController::OnTimerTick() {
         const bool wasAttached = windowState_.isAttachedToTaskbar;
         taskbarDocker_.SyncPosition(windowState_, displayContext_);
         if (wasAttached != windowState_.isAttachedToTaskbar) {
-            const model::DisplayMode activeMode =
-                windowState_.isAttachedToTaskbar ? model::DisplayMode::Docked
-                                                 : model::DisplayMode::Floating;
-            renderer_.UpdateAppearance(windowState_.hwnd, displayContext_.systemTheme, activeMode);
+            renderer_.UpdateAppearance(
+                windowState_.hwnd, displayContext_.systemTheme, ResolveEffectiveMode(windowState_));
         }
     }
 
-    if (windowState_.hwnd) {
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
         InvalidateRect(windowState_.hwnd, nullptr, FALSE);
     }
 }
@@ -152,15 +320,12 @@ void AppController::OnPaint() {
     PAINTSTRUCT ps{};
     HDC         dc = BeginPaint(windowState_.hwnd, &ps);
     if (dc) {
-        const model::DisplayMode activeMode =
-            windowState_.isAttachedToTaskbar ? model::DisplayMode::Docked
-                                             : model::DisplayMode::Floating;
         renderer_.Paint(windowState_.hwnd,
                         dc,
                         windowState_,
                         displayContext_,
                         latestSpeeds_,
-                        activeMode);
+                        ResolveEffectiveMode(windowState_));
     }
     EndPaint(windowState_.hwnd, &ps);
 }
@@ -210,71 +375,31 @@ void AppController::OnContextMenu(int screenX, int screenY) {
 }
 
 void AppController::OnCommand(UINT commandId) {
-    bool configChanged = false;
-
-    switch (commandId) {
-        case IDM_MODE_DOCKED:
-            if (config_.displayMode != model::DisplayMode::Docked) {
-                if (!windowState_.isAttachedToTaskbar) {
-                    taskbarDocker_.CaptureFloatingPosition(windowState_, config_);
-                }
-                config_.displayMode = model::DisplayMode::Docked;
-                taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
-                const model::DisplayMode activeMode =
-                    windowState_.isAttachedToTaskbar ? model::DisplayMode::Docked
-                                                     : model::DisplayMode::Floating;
-                renderer_.UpdateAppearance(
-                    windowState_.hwnd, displayContext_.systemTheme, activeMode);
-                configChanged = true;
-            }
-            break;
-
-        case IDM_MODE_FLOATING:
-            if (config_.displayMode != model::DisplayMode::Floating) {
-                config_.displayMode = model::DisplayMode::Floating;
-                taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
-                renderer_.UpdateAppearance(
-                    windowState_.hwnd, displayContext_.systemTheme, model::DisplayMode::Floating);
-                configChanged = true;
-            }
-            break;
-
-        case IDM_UNIT_BYTES:
-            if (config_.speedUnit != model::SpeedUnit::BytesPerSec) {
-                config_.speedUnit = model::SpeedUnit::BytesPerSec;
-                latestSpeeds_     = telemetry::TelemetryEngine::FormatSnapshot(
-                    telemetryEngine_.GetLatestSnapshot(), config_.speedUnit);
-                configChanged = true;
-            }
-            break;
-
-        case IDM_UNIT_BITS:
-            if (config_.speedUnit != model::SpeedUnit::BitsPerSec) {
-                config_.speedUnit = model::SpeedUnit::BitsPerSec;
-                latestSpeeds_     = telemetry::TelemetryEngine::FormatSnapshot(
-                    telemetryEngine_.GetLatestSnapshot(), config_.speedUnit);
-                configChanged = true;
-            }
-            break;
-
-        case IDM_START_WITH_WINDOWS:
-            config_.startWithWindows = !config_.startWithWindows;
-            configChanged            = true;
-            break;
-
-        case IDM_EXIT:
-            if (windowState_.hwnd) {
-                DestroyWindow(windowState_.hwnd);
-            }
-            return;
-
-        default:
-            break;
+    if (commandId == IDM_MODE_DOCKED && !windowState_.isAttachedToTaskbar) {
+        taskbarDocker_.CaptureFloatingPosition(windowState_, config_);
     }
 
-    if (configChanged) {
-        configManager_.Save(config_);
-        if (windowState_.hwnd) {
+    const CommandOutcome outcome = ReduceCommand(commandId, config_);
+
+    if (outcome.requestExit) {
+        RequestGracefulExit();
+        return;
+    }
+
+    if (outcome.modeChanged) {
+        taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
+        renderer_.UpdateAppearance(
+            windowState_.hwnd, displayContext_.systemTheme, ResolveEffectiveMode(windowState_));
+    }
+
+    if (outcome.unitChanged) {
+        latestSpeeds_ = telemetry::TelemetryEngine::FormatSnapshot(
+            telemetryEngine_.GetLatestSnapshot(), config_.speedUnit);
+    }
+
+    if (outcome.configChanged) {
+        SaveConfigIfDirty();
+        if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
             InvalidateRect(windowState_.hwnd, nullptr, FALSE);
         }
     }
@@ -300,42 +425,83 @@ void AppController::OnDpiChanged(int newDpi, const RECT* suggestedRect) {
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    if (windowState_.hwnd) {
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
         InvalidateRect(windowState_.hwnd, nullptr, FALSE);
     }
 }
 
 void AppController::OnDisplayOrThemeChanged() {
     displayContext_.systemTheme = ui::WidgetRenderer::DetectSystemTheme();
-    const model::DisplayMode activeMode =
-        windowState_.isAttachedToTaskbar ? model::DisplayMode::Docked
-                                         : model::DisplayMode::Floating;
-    renderer_.UpdateAppearance(windowState_.hwnd, displayContext_.systemTheme, activeMode);
-    if (config_.displayMode == model::DisplayMode::Docked) {
-        taskbarDocker_.SyncPosition(windowState_, displayContext_);
-    }
-    if (windowState_.hwnd) {
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
+        renderer_.UpdateAppearance(
+            windowState_.hwnd, displayContext_.systemTheme, ResolveEffectiveMode(windowState_));
+        if (config_.displayMode == model::DisplayMode::Docked) {
+            taskbarDocker_.SyncPosition(windowState_, displayContext_);
+        }
         InvalidateRect(windowState_.hwnd, nullptr, FALSE);
     }
 }
 
 void AppController::OnTaskbarCreated() {
-    taskbarDocker_.HandleTaskbarCreated(windowState_, displayContext_, config_);
-    const model::DisplayMode activeMode =
-        windowState_.isAttachedToTaskbar ? model::DisplayMode::Docked
-                                         : model::DisplayMode::Floating;
-    renderer_.UpdateAppearance(windowState_.hwnd, displayContext_.systemTheme, activeMode);
-    if (windowState_.hwnd) {
-        InvalidateRect(windowState_.hwnd, nullptr, FALSE);
+    RecreateWidgetAfterExplorerRestart();
+}
+
+void AppController::OnPowerBroadcast(WPARAM powerEvent) {
+    switch (powerEvent) {
+        case PBT_APMSUSPEND:
+        case PBT_APMRESUMEAUTOMATIC:
+        case PBT_APMRESUMESUSPEND:
+            // Reset telemetry ring so first post-wake tick re-baselines with zero spike.
+            telemetryEngine_.Reset();
+            break;
+        default:
+            break;
     }
 }
 
-void AppController::OnDestroy() {
+void AppController::OnWidgetDestroy() {
     StopTelemetryTimer();
-    if (!windowState_.isAttachedToTaskbar) {
-        taskbarDocker_.CaptureFloatingPosition(windowState_, config_);
+
+    if (ShouldExitOnWidgetDestroy(userRequestedExit_)) {
+        StopRecoveryTimer();
+        if (!windowState_.isAttachedToTaskbar) {
+            taskbarDocker_.CaptureFloatingPosition(windowState_, config_);
+        }
+        SaveConfigIfDirty();
+        windowState_.hwnd                = nullptr;
+        windowState_.parentHwnd          = nullptr;
+        windowState_.isAttachedToTaskbar = false;
+
+        if (sentinelHwnd_ != nullptr && IsWindow(sentinelHwnd_)) {
+            DestroyWindow(sentinelHwnd_);
+            sentinelHwnd_ = nullptr;
+        }
+        PostQuitMessage(0);
+        return;
     }
-    configManager_.Save(config_);
+
+    // Unexpected child-window destruction (e.g. explorer.exe crash/restart):
+    // stay alive via sentinelHwnd_ and recover automatically when Shell_TrayWnd returns.
+    renderer_.Shutdown();
+    windowState_.hwnd                = nullptr;
+    windowState_.parentHwnd          = nullptr;
+    windowState_.isAttachedToTaskbar = false;
+    StartRecoveryTimer();
+}
+
+void AppController::RequestGracefulExit() {
+    userRequestedExit_ = true;
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
+        DestroyWindow(windowState_.hwnd);
+        return;
+    }
+
+    StopRecoveryTimer();
+    SaveConfigIfDirty();
+    if (sentinelHwnd_ != nullptr && IsWindow(sentinelHwnd_)) {
+        DestroyWindow(sentinelHwnd_);
+        sentinelHwnd_ = nullptr;
+    }
     PostQuitMessage(0);
 }
 
@@ -387,7 +553,7 @@ LRESULT AppController::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         case WM_EXITSIZEMOVE:
             if (!windowState_.isAttachedToTaskbar &&
                 taskbarDocker_.CaptureFloatingPosition(windowState_, config_)) {
-                configManager_.Save(config_);
+                SaveConfigIfDirty();
             }
             return 0;
         case WM_RBUTTONUP: {
@@ -395,6 +561,16 @@ LRESULT AppController::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             GetCursorPos(&pt);
             OnContextMenu(pt.x, pt.y);
             return 0;
+        }
+        case WM_CONTEXTMENU: {
+            // Keyboard invocation (Shift+F10 / Apps key) sends lParam == -1
+            if (lParam == -1) {
+                RECT rc{};
+                GetWindowRect(hwnd, &rc);
+                OnContextMenu(rc.left, rc.top);
+                return 0;
+            }
+            break;
         }
         case WM_COMMAND:
             OnCommand(LOWORD(wParam));
@@ -406,8 +582,71 @@ LRESULT AppController::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         case WM_SETTINGCHANGE:
             OnDisplayOrThemeChanged();
             return 0;
+        case WM_CLOSE:
+            RequestGracefulExit();
+            return 0;
         case WM_DESTROY:
-            OnDestroy();
+            OnWidgetDestroy();
+            return 0;
+        default:
+            break;
+    }
+
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT CALLBACK AppController::StaticSentinelWndProc(HWND   hwnd,
+                                                      UINT   msg,
+                                                      WPARAM wParam,
+                                                      LPARAM lParam) {
+    AppController* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* createStruct = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        self               = static_cast<AppController*>(createStruct->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+        if (self) {
+            self->sentinelHwnd_ = hwnd;
+        }
+    } else {
+        self = reinterpret_cast<AppController*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+
+    if (self) {
+        return self->HandleSentinelMessage(hwnd, msg, wParam, lParam);
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+LRESULT AppController::HandleSentinelMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (taskbarCreatedMsg_ != 0 && msg == taskbarCreatedMsg_) {
+        OnTaskbarCreated();
+        return 0;
+    }
+
+    switch (msg) {
+        case WM_TIMER:
+            if (wParam == constants::kRecoveryTimerId) {
+                RecreateWidgetAfterExplorerRestart();
+                return 0;
+            }
+            break;
+        case WM_POWERBROADCAST:
+            OnPowerBroadcast(wParam);
+            return TRUE;
+        case WM_DISPLAYCHANGE:
+        case WM_SETTINGCHANGE:
+            OnDisplayOrThemeChanged();
+            return 0;
+        case WM_QUERYENDSESSION:
+            return TRUE;
+        case WM_ENDSESSION:
+            if (wParam != 0) {
+                userRequestedExit_ = true;
+                if (!windowState_.isAttachedToTaskbar) {
+                    taskbarDocker_.CaptureFloatingPosition(windowState_, config_);
+                }
+                SaveConfigIfDirty();
+            }
             return 0;
         default:
             break;
