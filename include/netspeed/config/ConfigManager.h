@@ -7,37 +7,37 @@
 
 namespace netspeed::config {
 
-// Manages HKCU Registry persistence for UserConfiguration and Windows startup registration
-// (ADR-003: HKCU\Software\NetSpeedTaskbar + HKCU Run key sync).
+// Manages HKCU Registry persistence for UserConfiguration
+// (ADR-003: HKCU\Software\NetSpeedTaskbar).
+// Note: Windows Run-key startup registration is intentionally commented out so the
+// application never modifies system startup entries on its own.
 class ConfigManager {
 public:
     static constexpr int kMinRefreshMs = 250;
     static constexpr int kMaxRefreshMs = 5000;
 
-    explicit ConfigManager(std::wstring configKeyPath  = constants::kConfigRegistryPath,
+    explicit ConfigManager(std::wstring configKeyPath = constants::kConfigRegistryPath
+                           /*,
                            std::wstring startupKeyPath = constants::kStartupRegistryPath,
-                           std::wstring startupValName = constants::kAppName);
+                           std::wstring startupValName = constants::kAppName
+                           */);
     ~ConfigManager() = default;
 
     // Loads settings from configKeyPath_, falling back to defaults if absent or invalid.
     model::UserConfiguration Load() const;
 
-    // Persists sanitized settings as REG_DWORD values under configKeyPath_
-    // and synchronises the HKCU Run key (best-effort) to match startWithWindows.
+    // Persists sanitized settings as REG_DWORD values under configKeyPath_.
     bool Save(const model::UserConfiguration& config) const;
 
-    // Updates or removes startupValName_ under startupKeyPath_.
-    // Uses exePathOverride when non-empty; otherwise resolves the running executable path.
+    /*
+    // Startup registration disabled: app does not set up its own startup environment.
     bool SyncStartupRegistration(bool                enabled,
                                  const std::wstring& exePathOverride = {}) const;
-
-    // Returns true if startupValName_ exists as a non-empty REG_SZ under startupKeyPath_.
     bool IsStartupRegistered() const;
-
-    // Returns the registered startup command string, or empty if absent.
     std::wstring GetRegisteredStartupCommand() const;
+    */
 
-    // Resets persisted settings to defaults and removes startup registration.
+    // Resets persisted settings to defaults.
     bool ResetToDefaults() const;
 
     // Pure helpers (unit-testable without Registry access):
@@ -49,16 +49,21 @@ public:
     static bool Equals(const model::UserConfiguration& a,
                        const model::UserConfiguration& b) noexcept;
 
-    // Trims whitespace/existing quotes and wraps an executable path in double quotes.
-    // Returns an empty string if exePath is empty or whitespace-only.
+    /*
+    // Startup command formatting disabled alongside startup registration.
     static std::wstring FormatStartupCommand(const std::wstring& exePath);
+    */
 
 private:
+    /*
     static std::wstring ResolveCurrentExecutablePath();
+    */
 
     std::wstring configKeyPath_;
+    /*
     std::wstring startupKeyPath_;
     std::wstring startupValName_;
+    */
 };
 
 } // namespace netspeed::config

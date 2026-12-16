@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <utility>
-#include <vector>
 
 namespace netspeed::config {
 
@@ -38,18 +37,16 @@ bool WriteDwordValue(HKEY key, const wchar_t* valueName, DWORD value) noexcept {
     return status == ERROR_SUCCESS;
 }
 
+/*
 bool IsWhitespace(wchar_t ch) noexcept {
     return ch == L' ' || ch == L'\t' || ch == L'\r' || ch == L'\n';
 }
+*/
 
 } // namespace
 
-ConfigManager::ConfigManager(std::wstring configKeyPath,
-                             std::wstring startupKeyPath,
-                             std::wstring startupValName)
-    : configKeyPath_(std::move(configKeyPath)),
-      startupKeyPath_(std::move(startupKeyPath)),
-      startupValName_(std::move(startupValName)) {}
+ConfigManager::ConfigManager(std::wstring configKeyPath)
+    : configKeyPath_(std::move(configKeyPath)) {}
 
 model::UserConfiguration ConfigManager::Sanitize(const model::UserConfiguration& raw) noexcept {
     model::UserConfiguration clean = raw;
@@ -71,56 +68,16 @@ model::UserConfiguration ConfigManager::Sanitize(const model::UserConfiguration&
 bool ConfigManager::Equals(const model::UserConfiguration& a,
                            const model::UserConfiguration& b) noexcept {
     return a.displayMode == b.displayMode && a.speedUnit == b.speedUnit &&
-           a.startWithWindows == b.startWithWindows && a.floatingPosX == b.floatingPosX &&
-           a.floatingPosY == b.floatingPosY && a.refreshIntervalMs == b.refreshIntervalMs;
+           /* a.startWithWindows == b.startWithWindows && */
+           a.floatingPosX == b.floatingPosX && a.floatingPosY == b.floatingPosY &&
+           a.refreshIntervalMs == b.refreshIntervalMs;
 }
 
-std::wstring ConfigManager::FormatStartupCommand(const std::wstring& exePath) {
-    size_t start = 0;
-    size_t end   = exePath.size();
-
-    while (start < end && IsWhitespace(exePath[start])) {
-        ++start;
-    }
-    while (end > start && IsWhitespace(exePath[end - 1])) {
-        --end;
-    }
-
-    while (end - start >= 2 && exePath[start] == L'"' && exePath[end - 1] == L'"') {
-        ++start;
-        --end;
-        while (start < end && IsWhitespace(exePath[start])) {
-            ++start;
-        }
-        while (end > start && IsWhitespace(exePath[end - 1])) {
-            --end;
-        }
-    }
-
-    if (start >= end) {
-        return {};
-    }
-
-    return L"\"" + exePath.substr(start, end - start) + L"\"";
-}
-
-std::wstring ConfigManager::ResolveCurrentExecutablePath() {
-    DWORD                capacity = MAX_PATH;
-    std::vector<wchar_t> buffer(capacity, L'\0');
-
-    while (capacity <= 32768) {
-        const DWORD len = GetModuleFileNameW(nullptr, buffer.data(), capacity);
-        if (len == 0) {
-            return {};
-        }
-        if (len < capacity - 1) {
-            return std::wstring(buffer.data(), len);
-        }
-        capacity *= 2;
-        buffer.assign(capacity, L'\0');
-    }
-    return {};
-}
+/*
+// Startup registration helpers intentionally disabled: app does not modify HKCU Run keys.
+std::wstring ConfigManager::FormatStartupCommand(const std::wstring& exePath) { ... }
+std::wstring ConfigManager::ResolveCurrentExecutablePath() { ... }
+*/
 
 model::UserConfiguration ConfigManager::Load() const {
     model::UserConfiguration config{};
@@ -143,9 +100,11 @@ model::UserConfiguration ConfigManager::Load() const {
                                ? model::SpeedUnit::BitsPerSec
                                : model::SpeedUnit::BytesPerSec;
     }
+    /*
     if (ReadDwordValue(guard.key, constants::kRegValStartWithWindows, val)) {
         config.startWithWindows = (val != 0);
     }
+    */
     if (ReadDwordValue(guard.key, constants::kRegValFloatingPosX, val)) {
         config.floatingPosX = static_cast<int>(static_cast<int32_t>(val));
     }
@@ -184,9 +143,11 @@ bool ConfigManager::Save(const model::UserConfiguration& config) const {
     ok &= WriteDwordValue(guard.key,
                           constants::kRegValSpeedUnit,
                           static_cast<DWORD>(clean.speedUnit));
+    /*
     ok &= WriteDwordValue(guard.key,
                           constants::kRegValStartWithWindows,
                           clean.startWithWindows ? 1u : 0u);
+    */
     ok &= WriteDwordValue(guard.key,
                           constants::kRegValFloatingPosX,
                           static_cast<DWORD>(static_cast<int32_t>(clean.floatingPosX)));
@@ -197,96 +158,21 @@ bool ConfigManager::Save(const model::UserConfiguration& config) const {
                           constants::kRegValRefreshInterval,
                           static_cast<DWORD>(static_cast<int32_t>(clean.refreshIntervalMs)));
 
-    // Keep HKCU Run key in sync (best-effort so restricted sessions don't fail config save)
-    SyncStartupRegistration(clean.startWithWindows);
+    // SyncStartupRegistration(clean.startWithWindows); // Disabled
     return ok;
 }
 
-bool ConfigManager::SyncStartupRegistration(bool                enabled,
-                                            const std::wstring& exePathOverride) const {
-    RegKeyGuard guard{};
-    DWORD       disposition = 0;
-    const LSTATUS status = enabled
-                               ? RegCreateKeyExW(HKEY_CURRENT_USER,
-                                                 startupKeyPath_.c_str(),
-                                                 0,
-                                                 nullptr,
-                                                 REG_OPTION_NON_VOLATILE,
-                                                 KEY_SET_VALUE,
-                                                 nullptr,
-                                                 &guard.key,
-                                                 &disposition)
-                               : RegOpenKeyExW(HKEY_CURRENT_USER,
-                                               startupKeyPath_.c_str(),
-                                               0,
-                                               KEY_SET_VALUE,
-                                               &guard.key);
-
-    if (!enabled && status == ERROR_FILE_NOT_FOUND) {
-        return true; // Key absent => startup entry already absent
-    }
-    if (status != ERROR_SUCCESS || guard.key == nullptr) {
-        return false;
-    }
-
-    if (enabled) {
-        const std::wstring rawPath =
-            exePathOverride.empty() ? ResolveCurrentExecutablePath() : exePathOverride;
-        const std::wstring command = FormatStartupCommand(rawPath);
-        if (command.empty()) {
-            return false;
-        }
-        const DWORD byteLen = static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t));
-        return RegSetValueExW(guard.key,
-                              startupValName_.c_str(),
-                              0,
-                              REG_SZ,
-                              reinterpret_cast<const BYTE*>(command.c_str()),
-                              byteLen) == ERROR_SUCCESS;
-    }
-
-    const LSTATUS delStatus = RegDeleteValueW(guard.key, startupValName_.c_str());
-    return (delStatus == ERROR_SUCCESS || delStatus == ERROR_FILE_NOT_FOUND);
-}
-
-std::wstring ConfigManager::GetRegisteredStartupCommand() const {
-    RegKeyGuard guard{};
-    const LSTATUS status = RegOpenKeyExW(
-        HKEY_CURRENT_USER, startupKeyPath_.c_str(), 0, KEY_READ, &guard.key);
-    if (status != ERROR_SUCCESS || guard.key == nullptr) {
-        return {};
-    }
-
-    DWORD type  = 0;
-    DWORD bytes = 0;
-    if (RegQueryValueExW(guard.key, startupValName_.c_str(), nullptr, &type, nullptr, &bytes) !=
-            ERROR_SUCCESS ||
-        (type != REG_SZ && type != REG_EXPAND_SZ) || bytes < sizeof(wchar_t)) {
-        return {};
-    }
-
-    std::vector<wchar_t> buf((bytes / sizeof(wchar_t)) + 1, L'\0');
-    if (RegQueryValueExW(guard.key,
-                         startupValName_.c_str(),
-                         nullptr,
-                         &type,
-                         reinterpret_cast<LPBYTE>(buf.data()),
-                         &bytes) != ERROR_SUCCESS) {
-        return {};
-    }
-
-    return std::wstring(buf.data());
-}
-
-bool ConfigManager::IsStartupRegistered() const {
-    return !GetRegisteredStartupCommand().empty();
-}
+/*
+// Startup registration methods intentionally commented out:
+bool ConfigManager::SyncStartupRegistration(bool enabled,
+                                            const std::wstring& exePathOverride) const { ... }
+std::wstring ConfigManager::GetRegisteredStartupCommand() const { ... }
+bool ConfigManager::IsStartupRegistered() const { ... }
+*/
 
 bool ConfigManager::ResetToDefaults() const {
     const model::UserConfiguration defaults{};
-    const bool                     saved = Save(defaults);
-    SyncStartupRegistration(false);
-    return saved;
+    return Save(defaults);
 }
 
 } // namespace netspeed::config

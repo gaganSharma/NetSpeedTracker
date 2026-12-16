@@ -129,10 +129,12 @@ CommandOutcome AppController::ReduceCommand(UINT                      commandId,
             }
             break;
 
+        /*
         case IDM_START_WITH_WINDOWS:
             config.startWithWindows = !config.startWithWindows;
             outcome.configChanged   = true;
             break;
+        */
 
         case IDM_EXIT:
             outcome.requestExit = true;
@@ -348,7 +350,7 @@ void AppController::OnContextMenu(int screenX, int screenY) {
                             ((config_.speedUnit == model::SpeedUnit::BytesPerSec) ? MF_CHECKED : 0);
     const UINT bitsFlags = MF_STRING |
                            ((config_.speedUnit == model::SpeedUnit::BitsPerSec) ? MF_CHECKED : 0);
-    const UINT startupFlags = MF_STRING | (config_.startWithWindows ? MF_CHECKED : 0);
+    // const UINT startupFlags = MF_STRING | (config_.startWithWindows ? MF_CHECKED : 0);
 
     AppendMenuW(menu, dockedFlags, IDM_MODE_DOCKED, L"Docked in Taskbar");
     AppendMenuW(menu, floatFlags, IDM_MODE_FLOATING, L"Floating Window");
@@ -356,8 +358,8 @@ void AppController::OnContextMenu(int screenX, int screenY) {
     AppendMenuW(menu, bytesFlags, IDM_UNIT_BYTES, L"Bytes/sec (KB/s, MB/s)");
     AppendMenuW(menu, bitsFlags, IDM_UNIT_BITS, L"Bits/sec (Kbps, Mbps)");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, startupFlags, IDM_START_WITH_WINDOWS, L"Start with Windows");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    // AppendMenuW(menu, startupFlags, IDM_START_WITH_WINDOWS, L"Start with Windows");
+    // AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_EXIT, L"Exit");
 
     // Standard Win32 idiom so clicking outside the popup dismisses it reliably.

@@ -45,6 +45,7 @@ APP_OBJS      := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(APP_SRCS))
 CLI_OBJS      := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CLI_SRCS))
 TEST_OBJS     := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(TEST_SRCS))
 RES_OBJ       := $(OBJ_DIR)/resources/NetSpeedTaskbar.res.o
+CLI_RES_OBJ   := $(OBJ_DIR)/resources/netspeed-ctl.res.o
 
 .PHONY: all cli release debug test clean
 
@@ -62,7 +63,7 @@ $(TARGET): $(CORE_OBJS) $(APP_OBJS) $(RES_OBJ)
 	@if not exist "$(subst /,\,$(dir $@))" mkdir "$(subst /,\,$(dir $@))"
 	$(CXX) $(CXXFLAGS) -municode -mwindows $^ -o $@ $(LDFLAGS) $(WIN_LIBS)
 
-$(CLI_TARGET): $(CORE_OBJS) $(CLI_CORE_OBJS) $(CLI_OBJS)
+$(CLI_TARGET): $(CORE_OBJS) $(CLI_CORE_OBJS) $(CLI_OBJS) $(CLI_RES_OBJ)
 	@if not exist "$(subst /,\,$(dir $@))" mkdir "$(subst /,\,$(dir $@))"
 	$(CXX) $(CXXFLAGS) -municode $^ -o $@ $(LDFLAGS) $(WIN_LIBS)
 
@@ -76,7 +77,11 @@ $(OBJ_DIR)/%.o: %.cpp
 
 $(RES_OBJ): resources/NetSpeedTaskbar.rc resources/NetSpeedTaskbar.manifest resources/resource.h
 	@if not exist "$(subst /,\,$(dir $@))" mkdir "$(subst /,\,$(dir $@))"
-	$(WINDRES) -Iresources resources/NetSpeedTaskbar.rc -O coff -o $@
+	$(WINDRES) -Iresources -D $(if $(filter debug,$(BUILD)),_DEBUG,NDEBUG) resources/NetSpeedTaskbar.rc -O coff -o $@
+
+$(CLI_RES_OBJ): resources/netspeed-ctl.rc resources/resource.h
+	@if not exist "$(subst /,\,$(dir $@))" mkdir "$(subst /,\,$(dir $@))"
+	$(WINDRES) -Iresources -D $(if $(filter debug,$(BUILD)),_DEBUG,NDEBUG) resources/netspeed-ctl.rc -O coff -o $@
 
 test: $(TEST_TARGET)
 	$(subst /,\,$(TEST_TARGET))

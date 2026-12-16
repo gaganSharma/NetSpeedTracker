@@ -6,8 +6,10 @@ REM Run from a "x64 Native Tools Command Prompt for VS 2022".
 
 if not exist build\msvc mkdir build\msvc
 
-echo [1/3] Compiling Win32 resources (manifest + version info)...
-rc /nologo /I resources /fo build\msvc\NetSpeedTaskbar.res resources\NetSpeedTaskbar.rc
+echo [1/3] Compiling Win32 resources (manifest + VersionInfo)...
+rc /nologo /DNDEBUG /I resources /fo build\msvc\NetSpeedTaskbar.res resources\NetSpeedTaskbar.rc
+if errorlevel 1 exit /b 1
+rc /nologo /DNDEBUG /I resources /fo build\msvc\netspeed-ctl.res resources\netspeed-ctl.rc
 if errorlevel 1 exit /b 1
 
 echo [2/3] Compiling and linking NetSpeedTaskbar.exe...
@@ -44,6 +46,7 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     src\taskbar\TaskbarDocker.cpp ^
     src\telemetry\TelemetryEngine.cpp ^
     src\ui\WidgetRenderer.cpp ^
+    build\msvc\netspeed-ctl.res ^
     /link /SUBSYSTEM:CONSOLE ^
     iphlpapi.lib dwmapi.lib user32.lib gdi32.lib advapi32.lib
 

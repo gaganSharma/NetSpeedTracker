@@ -16,7 +16,7 @@ A lightweight, native **C++17 Win32** network speed monitor that sits cleanly in
 - **Accurate Readings** — Filters active physical hardware NICs (excluding loopback and VPN TUN/TAP virtual adapters to prevent double-counting) and clamps anomalies across sleep/hibernation or adapter resets.
 - **Crisp HiDPI & Theme Support** — Per-Monitor V2 DPI awareness, greyscale anti-aliased GDI typography (`ANTIALIASED_QUALITY`), colour-key transparency over Mica/Acrylic taskbars, and automatic Light/Dark mode palettes.
 - **Portable & Non-Invasive** — Single-instance enforcement via a named mutex, user-level `asInvoker` UAC manifest, and zero config files on disk (persisted cleanly under `HKCU\Software\NetSpeedTaskbar`).
-- **Flexible Units & Startup** — Toggle between `B/s` (`KB/s`, `MB/s`) and `bps` (`Kbps`, `Mbps`), Docked/Floating mode, and optional Start with Windows via right-click context menu.
+- **Flexible Display & Units** — Toggle between `B/s` (`KB/s`, `MB/s`) and `bps` (`Kbps`, `Mbps`), and switch between Docked and Floating modes via right-click context menu.
 - **Shell Command Center & Live TUI Dashboard (`netspeed-ctl`)** — Native ANSI terminal dashboard with 1 Hz live speeds, rolling sparklines, session peaks/averages/totals, interactive hotkeys & command bar, plus scriptable `snapshot --json` and `status` subcommands.
 
 ---
@@ -79,11 +79,15 @@ The standalone executables (`NetSpeedTaskbar.exe` and `netspeed-ctl.exe`) are ou
 - [x] `netspeed-ctl` — Native Shell Command Center & live ANSI telemetry dashboard (sparklines, peaks/totals, CLI subcommands)
 - [x] `TaskbarDocker` — `WS_CHILD` docking, geometry sync, and Floating mode fallback & clamping
 - [x] `WidgetRenderer` — Off-screen double-buffered GDI rendering, Light/Dark palettes, DWM rounded corners
-- [x] `ConfigManager` — `HKCU` Registry load/save & Windows startup registration
+- [x] `ConfigManager` — `HKCU` Registry load/save (`HKCU\Software\NetSpeedTaskbar`)
 - [x] `AppController` — Right-click context menu, mode/unit toggles, and Floating mode drag/drop
 
 ---
 
 ## Documentation
 
-- **[Project & Developer Guide](docs/PROJECT_README.md)** — Directory layout, module map, build presets, testing, and coding standards.
+- **[User Guide & Troubleshooting](docs/USER_GUIDE.md)** — Display modes, right-click menu, HKCU Registry reference, clean uninstall, and FAQ.
+- **[CLI & Dashboard Reference (`netspeed-ctl`)](docs/CLI_REFERENCE.md)** — Subcommands, flags, JSON schema, TUI hotkeys, and inline command bar.
+- **[Technical Module & Testing Reference](docs/MODULES_REFERENCE.md)** — Runtime architecture diagram, C++17 module internals, VersionInfo packaging, and 192-assertion test suite.
+- **[Project & Developer Guide](docs/PROJECT_README.md)** — Directory layout, build presets, scripts, testing, and coding standards.
+- **[Software Architecture & Design Document (SADD)](docs/NetSpeedTaskbar%20%E2%80%94%20Software%20Architecture%20%26%20Design%20Document%20%28SADD%29.md)** — Original architecture specification, ERD, and ADRs.

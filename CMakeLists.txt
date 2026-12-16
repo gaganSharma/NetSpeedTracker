@@ -87,6 +87,7 @@ endif()
 # Native Shell Command Center & Live Telemetry Dashboard CLI
 add_executable(netspeed-ctl
     src/cli/main_cli.cpp
+    resources/netspeed-ctl.rc
 )
 
 target_link_libraries(netspeed-ctl PRIVATE netspeed_cli_core)
