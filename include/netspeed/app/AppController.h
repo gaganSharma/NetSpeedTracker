@@ -1,12 +1,15 @@
 #pragma once
 
+#include "netspeed/cli/DashboardStats.h"
 #include "netspeed/config/ConfigManager.h"
 #include "netspeed/core/Constants.h"
 #include "netspeed/model/Types.h"
 #include "netspeed/taskbar/TaskbarDocker.h"
 #include "netspeed/telemetry/TelemetryEngine.h"
+#include "netspeed/ui/FlyoutMenu.h"
 #include "netspeed/ui/WidgetRenderer.h"
 
+#include <cstdint>
 #include <string>
 
 namespace netspeed::app {
@@ -20,8 +23,8 @@ struct CommandOutcome {
 };
 
 // Top-level application coordinator: enforces single-instance mutex, configures DPI awareness,
-// owns the hidden top-level sentinel window (for TaskbarCreated / power / session broadcasts)
-// and visible widget window, drives the 1 Hz WM_TIMER tick, and handles context menus.
+// owns the hidden top-level sentinel window (for TaskbarCreated / power / session broadcasts),
+// visible widget window, and in-app FlyoutMenu, drives the 1 Hz WM_TIMER tick, and handles menus.
 class AppController {
 public:
     explicit AppController(std::wstring          mutexName     = constants::kMutexName,
@@ -54,8 +57,11 @@ private:
     void StartRecoveryTimer();
     void StopRecoveryTimer() noexcept;
 
-    void SaveConfigIfDirty();
-    bool RecreateWidgetAfterExplorerRestart();
+    void                SaveConfigIfDirty();
+    bool                RecreateWidgetAfterExplorerRestart();
+    ui::FlyoutViewModel BuildFlyoutViewModel() const noexcept;
+    void                ToggleFlyout();
+    void                OnFlyoutAction(ui::FlyoutAction action);
 
     void OnTimerTick();
     void OnPaint();
@@ -86,6 +92,7 @@ private:
     HWND         sentinelHwnd_        = nullptr;
     UINT         taskbarCreatedMsg_   = 0;
     bool         userRequestedExit_   = false;
+    uint64_t     lastTickTimestampMs_ = 0;
 
     model::UserConfiguration config_{};
     model::UserConfiguration lastSavedConfig_{};
@@ -95,8 +102,10 @@ private:
 
     config::ConfigManager      configManager_;
     telemetry::TelemetryEngine telemetryEngine_{};
+    cli::DashboardStats        sessionStats_{60};
     taskbar::TaskbarDocker     taskbarDocker_{};
     ui::WidgetRenderer         renderer_{};
+    ui::FlyoutMenu             flyoutMenu_{};
 };
 
 } // namespace netspeed::app

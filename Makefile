@@ -24,20 +24,21 @@ LDFLAGS  := -static-libgcc -static-libstdc++
 
 CORE_SRCS := \
 	src/app/AppController.cpp \
+	src/cli/DashboardStats.cpp \
 	src/config/ConfigManager.cpp \
 	src/taskbar/TaskbarDocker.cpp \
 	src/telemetry/TelemetryEngine.cpp \
+	src/ui/FlyoutMenu.cpp \
 	src/ui/WidgetRenderer.cpp
 
 CLI_CORE_SRCS := \
-	src/cli/DashboardStats.cpp \
 	src/cli/SparklineRenderer.cpp \
 	src/cli/ConsoleSession.cpp \
 	src/cli/CommandCenter.cpp
 
 APP_SRCS  := src/main.cpp
 CLI_SRCS  := src/cli/main_cli.cpp
-TEST_SRCS := tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_config.cpp tests/test_app.cpp
+TEST_SRCS := tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_flyout.cpp tests/test_config.cpp tests/test_app.cpp
 
 CORE_OBJS     := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CORE_SRCS))
 CLI_CORE_OBJS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CLI_CORE_SRCS))

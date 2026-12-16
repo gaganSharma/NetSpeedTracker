@@ -45,12 +45,28 @@ Start-Process .\NetSpeedTaskbar.exe
 
 ---
 
-## 4. Context Menu & Keyboard Controls
+## 4. In-App Flyout Dashboard & Context Menu
 
-Right-click the widget (or press `Shift+F10` / the Menu key when focused) to open the context menu:
+### In-App Flyout Dashboard *(Left-Click)*
+Left-click the widget (either Docked in the taskbar, or a quick click without dragging in Floating mode) — or choose **Open Dashboard Flyout** from the right-click menu — to open the native Windows 11-style flyout anchored cleanly above or below the widget:
+
+- **Header**: Application title and live session uptime (`HH:MM:SS`).
+- **Live Throughput Cards**: Side-by-side **Download (`↓`)** and **Upload (`↑`)** cards showing current speed, session peak, and cumulative transferred volume.
+- **Live 60-Second Graph**: Real-time auto-scaled polyline graph of recent Download (blue) and Upload (green) throughput.
+- **Quick Controls**:
+  - **Mode Segmented Toggle**: Switch instantly between **Docked** and **Floating**.
+  - **Unit Segmented Toggle**: Switch instantly between **B/s** (IEC) and **bps** (SI).
+  - **Reset Stats**: Clears session peaks, cumulative totals, uptime, and the 60-second graph.
+  - **Exit**: Closes `NetSpeedTaskbar` cleanly.
+- **Dismissal**: Click anywhere outside the flyout, click the widget again, or press `Esc`.
+
+### Context Menu & Keyboard Controls *(Right-Click / `Shift+F10`)*
+
+Right-click the widget (or press `Shift+F10` / the Menu key when focused) to open the compact context menu:
 
 | Menu Item | Action |
 | :--- | :--- |
+| **Open Dashboard Flyout** | Opens the live in-app flyout dashboard anchored to the widget. |
 | **Docked in Taskbar** | Attaches the widget to `Shell_TrayWnd` next to the system tray. |
 | **Floating Window** | Switches to the draggable topmost translucent pill. |
 | **Bytes/sec (KB/s, MB/s)** | Displays IEC base-1024 byte throughput (`B/s`, `KB/s`, `MB/s`, `GB/s`). |
