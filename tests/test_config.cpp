@@ -78,13 +78,6 @@ void TestSanitizeAndEquals() {
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsSpeedUnitDiff");
     b = a;
 
-    /*
-    // Startup registration disabled
-    b.startWithWindows = true;
-    ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsStartupDiff");
-    b = a;
-    */
-
     b.floatingPosX = -50;
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsPosXDiff");
     b = a;
@@ -92,11 +85,6 @@ void TestSanitizeAndEquals() {
     b.refreshIntervalMs = 500;
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsIntervalDiff");
 }
-
-/*
-// Startup command formatting tests disabled alongside startup registration.
-void TestFormatStartupCommand() { ... }
-*/
 
 void TestIsolatedRegistryRoundTrip() {
     using netspeed::config::ConfigManager;
@@ -136,10 +124,6 @@ void TestIsolatedRegistryRoundTrip() {
     ExpectEqInt(reloaded.floatingPosX, -1280, "Registry_RoundTripNegativePosX");
     ExpectEqInt(reloaded.floatingPosY, -240, "Registry_RoundTripNegativePosY");
 
-    /*
-    // Startup registration round-trip tests disabled alongside startup registration.
-    */
-
     // 3. ResetToDefaults restores defaults
     ExpectTrue(mgr.ResetToDefaults(), "Registry_ResetToDefaultsSuccess");
     ExpectTrue(ConfigManager::Equals(mgr.Load(), UserConfiguration{}),
@@ -150,7 +134,6 @@ void TestIsolatedRegistryRoundTrip() {
 
 int RunConfigTests() {
     TestSanitizeAndEquals();
-    // TestFormatStartupCommand(); // Disabled
     TestIsolatedRegistryRoundTrip();
     return gConfigFailures;
 }

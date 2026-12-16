@@ -13,16 +13,12 @@ inline constexpr wchar_t kSentinelWindowClassName[] = L"NetSpeedTaskbarSentinelW
 inline constexpr wchar_t kMutexName[]               = L"Local\\NetSpeedTaskbar_SingleInstance";
 inline constexpr wchar_t kTaskbarCreatedMsg[]       = L"TaskbarCreated";
 
-// Registry persistence paths (HKCU)
+// Registry persistence path (HKCU)
 inline constexpr wchar_t kConfigRegistryPath[] = L"Software\\NetSpeedTaskbar";
-// Startup registration disabled: app does not modify Windows Run entries.
-// inline constexpr wchar_t kStartupRegistryPath[] =
-//     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 // Registry value names
 inline constexpr wchar_t kRegValDisplayMode[]      = L"DisplayMode";
 inline constexpr wchar_t kRegValSpeedUnit[]        = L"SpeedUnit";
-// inline constexpr wchar_t kRegValStartWithWindows[] = L"StartWithWindows";
 inline constexpr wchar_t kRegValFloatingPosX[]     = L"FloatingPosX";
 inline constexpr wchar_t kRegValFloatingPosY[]     = L"FloatingPosY";
 inline constexpr wchar_t kRegValRefreshInterval[]  = L"RefreshIntervalMs";

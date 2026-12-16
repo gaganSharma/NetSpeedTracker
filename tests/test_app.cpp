@@ -58,15 +58,6 @@ void TestReduceCommand() {
                    cfg.speedUnit == SpeedUnit::BytesPerSec,
                "ReduceCommand_SwitchToBytes");
 
-    /*
-    // Start with Windows toggle disabled alongside startup registration
-    const auto toggleOn = AppController::ReduceCommand(IDM_START_WITH_WINDOWS, cfg);
-    ExpectTrue(toggleOn.configChanged && cfg.startWithWindows, "ReduceCommand_StartupToggleOn");
-
-    const auto toggleOff = AppController::ReduceCommand(IDM_START_WITH_WINDOWS, cfg);
-    ExpectTrue(toggleOff.configChanged && !cfg.startWithWindows, "ReduceCommand_StartupToggleOff");
-    */
-
     // Exit requests shutdown without marking config changed
     const auto exitCmd = AppController::ReduceCommand(IDM_EXIT, cfg);
     ExpectTrue(exitCmd.requestExit && !exitCmd.configChanged, "ReduceCommand_ExitRequestsShutdown");

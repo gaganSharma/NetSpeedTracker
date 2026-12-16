@@ -22,5 +22,4 @@
 #define IDM_MODE_FLOATING      1002
 #define IDM_UNIT_BYTES         1010
 #define IDM_UNIT_BITS          1011
-// #define IDM_START_WITH_WINDOWS 1020 // Startup registration disabled
 #define IDM_EXIT               1099

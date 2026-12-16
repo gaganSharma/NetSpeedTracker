@@ -37,12 +37,6 @@ bool WriteDwordValue(HKEY key, const wchar_t* valueName, DWORD value) noexcept {
     return status == ERROR_SUCCESS;
 }
 
-/*
-bool IsWhitespace(wchar_t ch) noexcept {
-    return ch == L' ' || ch == L'\t' || ch == L'\r' || ch == L'\n';
-}
-*/
-
 } // namespace
 
 ConfigManager::ConfigManager(std::wstring configKeyPath)
@@ -68,16 +62,9 @@ model::UserConfiguration ConfigManager::Sanitize(const model::UserConfiguration&
 bool ConfigManager::Equals(const model::UserConfiguration& a,
                            const model::UserConfiguration& b) noexcept {
     return a.displayMode == b.displayMode && a.speedUnit == b.speedUnit &&
-           /* a.startWithWindows == b.startWithWindows && */
            a.floatingPosX == b.floatingPosX && a.floatingPosY == b.floatingPosY &&
            a.refreshIntervalMs == b.refreshIntervalMs;
 }
-
-/*
-// Startup registration helpers intentionally disabled: app does not modify HKCU Run keys.
-std::wstring ConfigManager::FormatStartupCommand(const std::wstring& exePath) { ... }
-std::wstring ConfigManager::ResolveCurrentExecutablePath() { ... }
-*/
 
 model::UserConfiguration ConfigManager::Load() const {
     model::UserConfiguration config{};
@@ -100,11 +87,6 @@ model::UserConfiguration ConfigManager::Load() const {
                                ? model::SpeedUnit::BitsPerSec
                                : model::SpeedUnit::BytesPerSec;
     }
-    /*
-    if (ReadDwordValue(guard.key, constants::kRegValStartWithWindows, val)) {
-        config.startWithWindows = (val != 0);
-    }
-    */
     if (ReadDwordValue(guard.key, constants::kRegValFloatingPosX, val)) {
         config.floatingPosX = static_cast<int>(static_cast<int32_t>(val));
     }
@@ -143,11 +125,6 @@ bool ConfigManager::Save(const model::UserConfiguration& config) const {
     ok &= WriteDwordValue(guard.key,
                           constants::kRegValSpeedUnit,
                           static_cast<DWORD>(clean.speedUnit));
-    /*
-    ok &= WriteDwordValue(guard.key,
-                          constants::kRegValStartWithWindows,
-                          clean.startWithWindows ? 1u : 0u);
-    */
     ok &= WriteDwordValue(guard.key,
                           constants::kRegValFloatingPosX,
                           static_cast<DWORD>(static_cast<int32_t>(clean.floatingPosX)));
@@ -158,17 +135,8 @@ bool ConfigManager::Save(const model::UserConfiguration& config) const {
                           constants::kRegValRefreshInterval,
                           static_cast<DWORD>(static_cast<int32_t>(clean.refreshIntervalMs)));
 
-    // SyncStartupRegistration(clean.startWithWindows); // Disabled
     return ok;
 }
-
-/*
-// Startup registration methods intentionally commented out:
-bool ConfigManager::SyncStartupRegistration(bool enabled,
-                                            const std::wstring& exePathOverride) const { ... }
-std::wstring ConfigManager::GetRegisteredStartupCommand() const { ... }
-bool ConfigManager::IsStartupRegistered() const { ... }
-*/
 
 bool ConfigManager::ResetToDefaults() const {
     const model::UserConfiguration defaults{};
