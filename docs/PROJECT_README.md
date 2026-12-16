@@ -15,7 +15,7 @@ NetSpeedWidget/
 │   ├── PROJECT_README.md        # This developer & project guide
 │   ├── USER_GUIDE.md            # End-user guide, Registry settings & troubleshooting
 │   ├── CLI_REFERENCE.md         # netspeed-ctl subcommands, TUI hotkeys & JSON schema
-│   ├── MODULES_REFERENCE.md     # Deep C++17 module internals & 192-assertion test suite
+│   ├── MODULES_REFERENCE.md     # Deep C++17 module internals & 216-assertion test suite
 │   └── NetSpeedTaskbar — Software Architecture & Design Document (SADD).md
 ├── include/netspeed/
 │   ├── core/
@@ -30,7 +30,8 @@ NetSpeedWidget/
 │   ├── taskbar/
 │   │   └── TaskbarDocker.h      # Shell_TrayWnd / TrayNotifyWnd docking & TaskbarCreated recovery
 │   ├── ui/
-│   │   └── WidgetRenderer.h     # DPI-scaled GDI rendering, double-buffering, theme palettes
+│   │   ├── WidgetRenderer.h     # DPI-scaled GDI rendering, double-buffering, theme palettes
+│   │   └── FlyoutMenu.h         # Native Win32/DWM in-app flyout dashboard & quick controls
 │   ├── app/
 │   │   └── AppController.h      # wWinMain lifecycle, single-instance mutex, WndProc, timer, menus
 │   └── cli/
@@ -47,7 +48,7 @@ NetSpeedWidget/
 ├── scripts/
 │   ├── build_mingw.ps1          # Direct MinGW / TDM-GCC PowerShell build & test script (-OutDir, -SkipGui)
 │   └── build_msvc.bat           # Direct MSVC x64 Release build script
-└── tests/                       # Zero-dependency C++17 unit tests (6 suites, 192 assertions)
+└── tests/                       # Zero-dependency C++17 unit tests (7 suites, 216 assertions)
 ```
 
 ## Module Map
@@ -59,6 +60,7 @@ NetSpeedWidget/
 | **TelemetryEngine** | `include/netspeed/telemetry/TelemetryEngine.h` · `src/telemetry/TelemetryEngine.cpp` | `GetIfTable2` polling, physical hardware NIC filtering, anomaly clamping (`elapsedSec > 5.0` or counter reset), unit formatting |
 | **TaskbarDocker** | `include/netspeed/taskbar/TaskbarDocker.h` · `src/taskbar/TaskbarDocker.cpp` | `Shell_TrayWnd` / `TrayNotifyWnd` geometry sync (`SWP_NOACTIVATE`), `WS_CHILD` / `WS_POPUP` switching, `TaskbarCreated` recovery |
 | **WidgetRenderer** | `include/netspeed/ui/WidgetRenderer.h` · `src/ui/WidgetRenderer.cpp` | DPI-scaled `ANTIALIASED_QUALITY` fonts, off-screen `BitBlt` double-buffering, `LWA_COLORKEY` (`RGB(1,1,1)`), Light/Dark palettes, DWM corners |
+| **FlyoutMenu** | `include/netspeed/ui/FlyoutMenu.h` · `src/ui/FlyoutMenu.cpp` | Native Win32/DWM in-app flyout dashboard with live Download/Upload cards, 60-second GDI graph, and quick-action buttons |
 | **Data Model** | `include/netspeed/model/Types.h` | `UserConfiguration`, `WidgetWindowState`, `DisplayContext`, `NetworkAdapterInfo`, `AdapterReading`, `TelemetrySnapshot`, `FormattedSpeeds` |
 | **CLI Command Center (`netspeed-ctl`)** | `include/netspeed/cli/*.h` · `src/cli/*.cpp` | Live 1 Hz ANSI telemetry dashboard (`DashboardStats`, `SparklineRenderer`, `ConsoleSession`, `CommandCenter`), interactive command bar, and `snapshot`/`status` CLI subcommands |
 
@@ -101,7 +103,7 @@ scripts\build_msvc.bat
 
 ## Testing & Code Style
 
-- **Unit Tests**: Zero-dependency C++17 test runner (`tests/test_main.cpp`) covering 6 suites (**192 assertions**): `test_telemetry.cpp`, `test_cli.cpp`, `test_taskbar.cpp`, `test_renderer.cpp` (real 32-bit DIB pixel checks), `test_config.cpp` (isolated HKCU round-trips), and `test_app.cpp` (command reducer & single-instance mutex). See [MODULES_REFERENCE.md](MODULES_REFERENCE.md#4-testing-architecture-tests) for details.
+- **Unit Tests**: Zero-dependency C++17 test runner (`tests/test_main.cpp`) covering 7 suites (**216 assertions**): `test_telemetry.cpp`, `test_cli.cpp`, `test_taskbar.cpp`, `test_renderer.cpp` (real 32-bit DIB pixel checks), `test_flyout.cpp` (anchor clamping, hit-testing, DIB flyout checks), `test_config.cpp` (isolated HKCU round-trips), and `test_app.cpp` (command reducer & single-instance mutex). See [MODULES_REFERENCE.md](MODULES_REFERENCE.md#4-testing-architecture-tests) for details.
 - **Formatting**: Controlled by `.clang-format` (Google-based style, C++17, 4-space indent, 100-column limit).
 - **Warnings**: Keep builds warning-free under `/W4` (MSVC) and `-Wall -Wextra -Wpedantic` (MinGW/GCC).
 

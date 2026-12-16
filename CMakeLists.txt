@@ -13,9 +13,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Core library shared by the GUI executable, CLI command center, and unit tests
 add_library(netspeed_core STATIC
     src/app/AppController.cpp
+    src/cli/DashboardStats.cpp
     src/config/ConfigManager.cpp
     src/taskbar/TaskbarDocker.cpp
     src/telemetry/TelemetryEngine.cpp
+    src/ui/FlyoutMenu.cpp
     src/ui/WidgetRenderer.cpp
 )
 
@@ -45,7 +47,6 @@ target_link_libraries(netspeed_core
 
 # CLI Command Center & Dashboard library (shared by netspeed-ctl and unit tests)
 add_library(netspeed_cli_core STATIC
-    src/cli/DashboardStats.cpp
     src/cli/SparklineRenderer.cpp
     src/cli/ConsoleSession.cpp
     src/cli/CommandCenter.cpp
@@ -112,6 +113,7 @@ if(BUILD_TESTING)
         tests/test_cli.cpp
         tests/test_taskbar.cpp
         tests/test_renderer.cpp
+        tests/test_flyout.cpp
         tests/test_config.cpp
         tests/test_app.cpp
     )

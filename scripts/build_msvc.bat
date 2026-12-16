@@ -20,9 +20,11 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     /Fe:build\msvc\NetSpeedTaskbar.exe ^
     src\main.cpp ^
     src\app\AppController.cpp ^
+    src\cli\DashboardStats.cpp ^
     src\config\ConfigManager.cpp ^
     src\taskbar\TaskbarDocker.cpp ^
     src\telemetry\TelemetryEngine.cpp ^
+    src\ui\FlyoutMenu.cpp ^
     src\ui\WidgetRenderer.cpp ^
     build\msvc\NetSpeedTaskbar.res ^
     /link /SUBSYSTEM:WINDOWS /MANIFEST:NO ^
@@ -45,6 +47,7 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     src\config\ConfigManager.cpp ^
     src\taskbar\TaskbarDocker.cpp ^
     src\telemetry\TelemetryEngine.cpp ^
+    src\ui\FlyoutMenu.cpp ^
     src\ui\WidgetRenderer.cpp ^
     build\msvc\netspeed-ctl.res ^
     /link /SUBSYSTEM:CONSOLE ^

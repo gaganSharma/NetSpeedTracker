@@ -66,6 +66,11 @@ flowchart TD
   - Applies `LWA_COLORKEY` (`RGB(1, 1, 1)`) in Docked mode, and `LWA_ALPHA` (`230`) + Windows 11 `DWMWA_WINDOW_CORNER_PREFERENCE` (`33` → `DWMWCP_ROUND`) + `DWMWA_USE_IMMERSIVE_DARK_MODE` (`20`) in Floating mode.
 - **Testability Seam**: `PaintToDc(HDC, width, height, ...)` enables pixel-level verification on 32-bit in-memory DIBs without an `HWND`.
 
+### `FlyoutMenu` (`include/netspeed/ui/FlyoutMenu.h`)
+- **Native Win32 + DWM Flyout**: Topmost borderless `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST` with Windows 11 `DWMWA_WINDOW_CORNER_PREFERENCE` (`DWMWCP_ROUND`) and `DWMWA_USE_IMMERSIVE_DARK_MODE`, Light/Dark theme palettes, and Per-Monitor DPI scaling (`288×284` @ 96 DPI).
+- **Live Telemetry & Graph**: Shares `cli::DashboardStats` (60-sample rolling ring) with `netspeed-ctl` to display live Download/Upload cards (current, peak, cumulative volume) and a dual-series 60-second GDI polyline sparkline graph.
+- **Interactive Controls & UX**: Pure `ComputeAnchorPosition`, `ComputeLayout`, and `HitTest` drive hoverable quick buttons (`Docked`, `Floating`, `B/s`, `bps`, `Reset Stats`, `Exit`), with `WA_INACTIVE` / `Esc` auto-dismissal and `WasJustDismissed()` click-toggle debounce.
+
 ### `ConfigManager` (`include/netspeed/config/ConfigManager.h`)
 - **RAII & Isolation**: Wraps all `HKEY` handles in `RegKeyGuard` and accepts an optional Registry key override in its constructor (defaulting to `HKCU\Software\NetSpeedTaskbar`) for isolated unit testing.
 - **Validation & Persistence**:
@@ -101,7 +106,7 @@ flowchart TD
 
 ## 4. Testing Architecture (`tests/`)
 
-Zero-dependency C++17 test runner (`build\...\netspeed_tests.exe`, also registered via CTest as `NetSpeedUnitTests`) executing **192 assertions** across 6 focused suites:
+Zero-dependency C++17 test runner (`build\...\netspeed_tests.exe`, also registered via CTest as `NetSpeedUnitTests`) executing **216 assertions** across 7 focused suites:
 
 | Suite File | Assertions | Coverage Highlights |
 | :--- | :---: | :--- |
@@ -109,5 +114,6 @@ Zero-dependency C++17 test runner (`build\...\netspeed_tests.exe`, also register
 | `tests/test_cli.cpp` | 38 | `DashboardStats` ring wrap-around/peaks/totals/reset, `SparklineRenderer` Unicode/ASCII scaling & full-frame assertions, CLI flag & interactive command parsing, JSON snapshot formatting. |
 | `tests/test_taskbar.cpp` | 40 | DPI scaling (`96`–`192`), bottom/top/vertical/thin/negative-coordinate/empty-tray docked geometry, floating work-area clamping, change detection, ADR-001 fallback, read-only `Shell_TrayWnd` smoke check. |
 | `tests/test_renderer.cpp` | 36 | Light/Dark palette & ADR-002 colour-key collision invariants, DPI font heights, two-column row layout & text splitting, real 32-bit DIB pixel tests (`RGB(1,1,1)` colour key, Floating border/surface, download/upload ink, back-buffer cache reuse & resize reallocation, `Shutdown` cleanup). |
+| `tests/test_flyout.cpp` | 24 | DPI scaling, bottom/top monitor work-area anchor clamping, hit-testing for every interactive button, Light/Dark palettes, and 32-bit DIB rendering with live `DashboardStats` history. |
 | `tests/test_config.cpp` | 13 | `Sanitize` clamping/enum normalization/negative coordinates, `Equals` diff detection, isolated PID-scoped HKCU round-trip tests with RAII `RegDeleteTreeW` cleanup. |
 | `tests/test_app.cpp` | 15 | `ReduceCommand` transitions & no-ops, `ResolveEffectiveMode`, `ShouldExitOnWidgetDestroy`, and live Win32 single-instance named-mutex mutual exclusion. |

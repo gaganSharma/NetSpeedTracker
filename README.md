@@ -17,6 +17,7 @@ A lightweight, native **C++17 Win32** network speed monitor that sits cleanly in
 - **Crisp HiDPI & Theme Support** — Per-Monitor V2 DPI awareness, greyscale anti-aliased GDI typography (`ANTIALIASED_QUALITY`), colour-key transparency over Mica/Acrylic taskbars, and automatic Light/Dark mode palettes.
 - **Portable & Non-Invasive** — Single-instance enforcement via a named mutex, user-level `asInvoker` UAC manifest, and zero config files on disk (persisted cleanly under `HKCU\Software\NetSpeedTaskbar`).
 - **Flexible Display & Units** — Toggle between `B/s` (`KB/s`, `MB/s`) and `bps` (`Kbps`, `Mbps`), and switch between Docked and Floating modes via right-click context menu.
+- **In-App Flyout Dashboard** — Left-click the widget to open a native Windows 11-style flyout with live Download/Upload cards, a 60-second throughput graph, session peaks/totals, and instant Docked/Floating, B/s/bps, Reset, and Exit buttons.
 - **Shell Command Center & Live TUI Dashboard (`netspeed-ctl`)** — Native ANSI terminal dashboard with 1 Hz live speeds, rolling sparklines, session peaks/averages/totals, interactive hotkeys & command bar, plus scriptable `snapshot --json` and `status` subcommands.
 
 ---
@@ -81,6 +82,7 @@ The standalone executables (`NetSpeedTaskbar.exe` and `netspeed-ctl.exe`) are ou
 - [x] `WidgetRenderer` — Off-screen double-buffered GDI rendering, Light/Dark palettes, DWM rounded corners
 - [x] `ConfigManager` — `HKCU` Registry load/save (`HKCU\Software\NetSpeedTaskbar`)
 - [x] `AppController` — Right-click context menu, mode/unit toggles, and Floating mode drag/drop
+- [x] `FlyoutMenu` — Native Win32/DWM in-app flyout dashboard with 60-second live graph & quick-action controls
 
 ---
 
@@ -88,6 +90,6 @@ The standalone executables (`NetSpeedTaskbar.exe` and `netspeed-ctl.exe`) are ou
 
 - **[User Guide & Troubleshooting](docs/USER_GUIDE.md)** — Display modes, right-click menu, HKCU Registry reference, clean uninstall, and FAQ.
 - **[CLI & Dashboard Reference (`netspeed-ctl`)](docs/CLI_REFERENCE.md)** — Subcommands, flags, JSON schema, TUI hotkeys, and inline command bar.
-- **[Technical Module & Testing Reference](docs/MODULES_REFERENCE.md)** — Runtime architecture diagram, C++17 module internals, VersionInfo packaging, and 192-assertion test suite.
+- **[Technical Module & Testing Reference](docs/MODULES_REFERENCE.md)** — Runtime architecture diagram, C++17 module internals, VersionInfo packaging, and 216-assertion test suite.
 - **[Project & Developer Guide](docs/PROJECT_README.md)** — Directory layout, build presets, scripts, testing, and coding standards.
 - **[Software Architecture & Design Document (SADD)](docs/NetSpeedTaskbar%20%E2%80%94%20Software%20Architecture%20%26%20Design%20Document%20%28SADD%29.md)** — Original architecture specification, ERD, and ADRs.

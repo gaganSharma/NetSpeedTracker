@@ -12,6 +12,7 @@ AppController::AppController(std::wstring mutexName, config::ConfigManager confi
 AppController::~AppController() {
     StopTelemetryTimer();
     StopRecoveryTimer();
+    flyoutMenu_.Shutdown();
     if (sentinelHwnd_ != nullptr && IsWindow(sentinelHwnd_)) {
         DestroyWindow(sentinelHwnd_);
         sentinelHwnd_ = nullptr;
@@ -39,6 +40,7 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
 
     // Baseline telemetry & initial display strings so frame 1 renders cleanly.
     const auto& initialSnapshot = telemetryEngine_.Update();
+    lastTickTimestampMs_        = initialSnapshot.tickTimestampMs;
     latestSpeeds_ =
         telemetry::TelemetryEngine::FormatSnapshot(initialSnapshot, config_.speedUnit);
 
@@ -51,6 +53,8 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
     if (!CreateWidgetWindow(instance_)) {
         return 1;
     }
+
+    flyoutMenu_.Initialize(instance_, [this](ui::FlyoutAction action) { OnFlyoutAction(action); });
 
     taskbarDocker_.RefreshTaskbarGeometry(displayContext_);
     taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
@@ -293,9 +297,80 @@ bool AppController::RecreateWidgetAfterExplorerRestart() {
     return true;
 }
 
+ui::FlyoutViewModel AppController::BuildFlyoutViewModel() const noexcept {
+    ui::FlyoutViewModel vm{};
+    vm.stats       = &sessionStats_;
+    vm.displayMode = ResolveEffectiveMode(windowState_);
+    vm.speedUnit   = config_.speedUnit;
+    vm.theme       = displayContext_.systemTheme;
+    vm.dpiScale    = displayContext_.dpiScale;
+    return vm;
+}
+
+void AppController::ToggleFlyout() {
+    if (windowState_.hwnd == nullptr || !IsWindow(windowState_.hwnd)) {
+        return;
+    }
+
+    if (flyoutMenu_.IsVisible()) {
+        flyoutMenu_.Hide();
+        return;
+    }
+
+    // Avoid immediately reopening if the click itself just dismissed the flyout via WA_INACTIVE.
+    if (flyoutMenu_.WasJustDismissed()) {
+        return;
+    }
+
+    RECT widgetRect{};
+    if (!GetWindowRect(windowState_.hwnd, &widgetRect)) {
+        return;
+    }
+
+    flyoutMenu_.ShowAnchored(widgetRect, BuildFlyoutViewModel());
+}
+
+void AppController::OnFlyoutAction(ui::FlyoutAction action) {
+    switch (action) {
+        case ui::FlyoutAction::ModeDocked:
+            OnCommand(IDM_MODE_DOCKED);
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            break;
+        case ui::FlyoutAction::ModeFloating:
+            OnCommand(IDM_MODE_FLOATING);
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            break;
+        case ui::FlyoutAction::UnitBytes:
+            OnCommand(IDM_UNIT_BYTES);
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            break;
+        case ui::FlyoutAction::UnitBits:
+            OnCommand(IDM_UNIT_BITS);
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            break;
+        case ui::FlyoutAction::ResetStats:
+            sessionStats_.Reset();
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            break;
+        case ui::FlyoutAction::Exit:
+            flyoutMenu_.Hide();
+            RequestGracefulExit();
+            break;
+        case ui::FlyoutAction::None:
+        default:
+            break;
+    }
+}
+
 void AppController::OnTimerTick() {
-    const auto& snapshot = telemetryEngine_.Update();
-    latestSpeeds_        = telemetry::TelemetryEngine::FormatSnapshot(snapshot, config_.speedUnit);
+    const auto&  snapshot   = telemetryEngine_.Update();
+    const double elapsedSec = (lastTickTimestampMs_ > 0 && snapshot.tickTimestampMs > lastTickTimestampMs_)
+                                  ? static_cast<double>(snapshot.tickTimestampMs - lastTickTimestampMs_) / 1000.0
+                                  : 0.0;
+    lastTickTimestampMs_    = snapshot.tickTimestampMs;
+
+    sessionStats_.Record(snapshot, elapsedSec);
+    latestSpeeds_ = telemetry::TelemetryEngine::FormatSnapshot(snapshot, config_.speedUnit);
 
     if (config_.displayMode == model::DisplayMode::Docked) {
         const bool wasAttached = windowState_.isAttachedToTaskbar;
@@ -308,6 +383,10 @@ void AppController::OnTimerTick() {
 
     if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
         InvalidateRect(windowState_.hwnd, nullptr, FALSE);
+    }
+
+    if (flyoutMenu_.IsVisible()) {
+        flyoutMenu_.UpdateState(BuildFlyoutViewModel());
     }
 }
 
@@ -330,6 +409,8 @@ void AppController::OnContextMenu(int screenX, int screenY) {
         return;
     }
 
+    flyoutMenu_.Hide();
+
     HMENU menu = CreatePopupMenu();
     if (!menu) {
         return;
@@ -344,6 +425,9 @@ void AppController::OnContextMenu(int screenX, int screenY) {
     const UINT bitsFlags = MF_STRING |
                            ((config_.speedUnit == model::SpeedUnit::BitsPerSec) ? MF_CHECKED : 0);
 
+    AppendMenuW(menu, MF_STRING, IDM_OPEN_FLYOUT, L"Open Dashboard Flyout");
+    SetMenuDefaultItem(menu, IDM_OPEN_FLYOUT, FALSE);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, dockedFlags, IDM_MODE_DOCKED, L"Docked in Taskbar");
     AppendMenuW(menu, floatFlags, IDM_MODE_FLOATING, L"Floating Window");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -367,6 +451,16 @@ void AppController::OnContextMenu(int screenX, int screenY) {
 }
 
 void AppController::OnCommand(UINT commandId) {
+    if (commandId == IDM_OPEN_FLYOUT) {
+        if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
+            RECT widgetRect{};
+            if (GetWindowRect(windowState_.hwnd, &widgetRect)) {
+                flyoutMenu_.ShowAnchored(widgetRect, BuildFlyoutViewModel());
+            }
+        }
+        return;
+    }
+
     if (commandId == IDM_MODE_DOCKED && !windowState_.isAttachedToTaskbar) {
         taskbarDocker_.CaptureFloatingPosition(windowState_, config_);
     }
@@ -420,6 +514,9 @@ void AppController::OnDpiChanged(int newDpi, const RECT* suggestedRect) {
     if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
         InvalidateRect(windowState_.hwnd, nullptr, FALSE);
     }
+    if (flyoutMenu_.IsVisible()) {
+        flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+    }
 }
 
 void AppController::OnDisplayOrThemeChanged() {
@@ -431,6 +528,9 @@ void AppController::OnDisplayOrThemeChanged() {
             taskbarDocker_.SyncPosition(windowState_, displayContext_);
         }
         InvalidateRect(windowState_.hwnd, nullptr, FALSE);
+    }
+    if (flyoutMenu_.IsVisible()) {
+        flyoutMenu_.UpdateState(BuildFlyoutViewModel());
     }
 }
 
@@ -445,6 +545,7 @@ void AppController::OnPowerBroadcast(WPARAM powerEvent) {
         case PBT_APMRESUMESUSPEND:
             // Reset telemetry ring so first post-wake tick re-baselines with zero spike.
             telemetryEngine_.Reset();
+            lastTickTimestampMs_ = 0;
             break;
         default:
             break;
@@ -453,6 +554,7 @@ void AppController::OnPowerBroadcast(WPARAM powerEvent) {
 
 void AppController::OnWidgetDestroy() {
     StopTelemetryTimer();
+    flyoutMenu_.Hide();
 
     if (ShouldExitOnWidgetDestroy(userRequestedExit_)) {
         StopRecoveryTimer();
@@ -460,6 +562,7 @@ void AppController::OnWidgetDestroy() {
             taskbarDocker_.CaptureFloatingPosition(windowState_, config_);
         }
         SaveConfigIfDirty();
+        flyoutMenu_.Shutdown();
         windowState_.hwnd                = nullptr;
         windowState_.parentHwnd          = nullptr;
         windowState_.isAttachedToTaskbar = false;
@@ -483,6 +586,7 @@ void AppController::OnWidgetDestroy() {
 
 void AppController::RequestGracefulExit() {
     userRequestedExit_ = true;
+    flyoutMenu_.Hide();
     if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
         DestroyWindow(windowState_.hwnd);
         return;
@@ -490,6 +594,7 @@ void AppController::RequestGracefulExit() {
 
     StopRecoveryTimer();
     SaveConfigIfDirty();
+    flyoutMenu_.Shutdown();
     if (sentinelHwnd_ != nullptr && IsWindow(sentinelHwnd_)) {
         DestroyWindow(sentinelHwnd_);
         sentinelHwnd_ = nullptr;
@@ -535,10 +640,23 @@ LRESULT AppController::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         case WM_ERASEBKGND:
             return 1; // Double-buffered off-screen painting handles background
         case WM_LBUTTONDOWN:
-            // Enable click-and-drag repositioning when in Floating mode
             if (!windowState_.isAttachedToTaskbar) {
-                ReleaseCapture();
-                SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+                // Distinguish drag vs. quick click in Floating mode via Win32 DragDetect
+                POINT pt{};
+                GetCursorPos(&pt);
+                if (DragDetect(hwnd, pt)) {
+                    flyoutMenu_.Hide();
+                    ReleaseCapture();
+                    SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+                } else {
+                    ToggleFlyout();
+                }
+                return 0;
+            }
+            return 0;
+        case WM_LBUTTONUP:
+            if (windowState_.isAttachedToTaskbar) {
+                ToggleFlyout();
                 return 0;
             }
             break;

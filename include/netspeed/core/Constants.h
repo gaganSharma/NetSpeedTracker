@@ -10,6 +10,7 @@ namespace netspeed::constants {
 inline constexpr wchar_t kAppName[]                 = L"NetSpeedTaskbar";
 inline constexpr wchar_t kWindowClassName[]         = L"NetSpeedTaskbarWidgetWnd";
 inline constexpr wchar_t kSentinelWindowClassName[] = L"NetSpeedTaskbarSentinelWnd";
+inline constexpr wchar_t kFlyoutWindowClassName[]   = L"NetSpeedTaskbarFlyoutWnd";
 inline constexpr wchar_t kMutexName[]               = L"Local\\NetSpeedTaskbar_SingleInstance";
 inline constexpr wchar_t kTaskbarCreatedMsg[]       = L"TaskbarCreated";
 

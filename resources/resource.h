@@ -18,6 +18,7 @@
 #define VER_COMMENTS_STR       "Zero-dependency native C++17 Win32 network speed monitor"
 
 // Context menu command IDs
+#define IDM_OPEN_FLYOUT        1000
 #define IDM_MODE_DOCKED        1001
 #define IDM_MODE_FLOATING      1002
 #define IDM_UNIT_BYTES         1010
