@@ -24,7 +24,7 @@ NetSpeedWidget/
 │   ├── model/
 │   │   └── Types.h              # Logical ERD entities & enums
 │   ├── config/
-│   │   └── ConfigManager.h      # HKCU Registry persistence (startup sync disabled)
+│   │   └── ConfigManager.h      # HKCU\Software\NetSpeedTaskbar REG_DWORD persistence
 │   ├── telemetry/
 │   │   └── TelemetryEngine.h    # GetIfTable2 polling, delta clamping, speed formatting
 │   ├── taskbar/
@@ -55,7 +55,7 @@ NetSpeedWidget/
 | Module | Header / Source | Responsibility |
 | :--- | :--- | :--- |
 | **AppController** | `include/netspeed/app/AppController.h` · `src/app/AppController.cpp` | Single-instance mutex (`Local\NetSpeedTaskbar_SingleInstance`), PerMonitorV2 DPI setup, Win32 message loop, `WM_TIMER` (1 Hz), context menu |
-| **ConfigManager** | `include/netspeed/config/ConfigManager.h` · `src/config/ConfigManager.cpp` | `HKCU\Software\NetSpeedTaskbar` `REG_DWORD` persistence (startup registration disabled) |
+| **ConfigManager** | `include/netspeed/config/ConfigManager.h` · `src/config/ConfigManager.cpp` | `HKCU\Software\NetSpeedTaskbar` `REG_DWORD` persistence (sanitization, RAII guards, reset) |
 | **TelemetryEngine** | `include/netspeed/telemetry/TelemetryEngine.h` · `src/telemetry/TelemetryEngine.cpp` | `GetIfTable2` polling, physical hardware NIC filtering, anomaly clamping (`elapsedSec > 5.0` or counter reset), unit formatting |
 | **TaskbarDocker** | `include/netspeed/taskbar/TaskbarDocker.h` · `src/taskbar/TaskbarDocker.cpp` | `Shell_TrayWnd` / `TrayNotifyWnd` geometry sync (`SWP_NOACTIVATE`), `WS_CHILD` / `WS_POPUP` switching, `TaskbarCreated` recovery |
 | **WidgetRenderer** | `include/netspeed/ui/WidgetRenderer.h` · `src/ui/WidgetRenderer.cpp` | DPI-scaled `ANTIALIASED_QUALITY` fonts, off-screen `BitBlt` double-buffering, `LWA_COLORKEY` (`RGB(1,1,1)`), Light/Dark palettes, DWM corners |

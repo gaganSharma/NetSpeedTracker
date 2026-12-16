@@ -71,7 +71,24 @@ All preferences are stored as `REG_DWORD` values under **`HKCU\Software\NetSpeed
 | `FloatingPosY` | `REG_DWORD` | Signed 32-bit screen Y | `100` | Last saved Floating Y coordinate (supports negative multi-monitor coordinates). |
 | `RefreshIntervalMs` | `REG_DWORD` | `250` – `5000` (clamped) | `1000` | Telemetry polling interval in milliseconds. |
 
-> **Note**: NetSpeedTaskbar does **not** write to `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` or configure its own Windows startup environment.
+> **Note**: NetSpeedTaskbar does **not** touch `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` or register itself on startup.
+
+### Optional: Launch Automatically at Login
+
+If you want `NetSpeedTaskbar.exe` to start automatically when you sign in, use either of Windows' built-in user mechanisms:
+
+1. **Startup Folder (`shell:startup`)** *(simplest)*:
+   - Press `Win + R`, type `shell:startup`, and press **Enter**.
+   - Create a shortcut to `NetSpeedTaskbar.exe` inside that folder.
+
+2. **Task Scheduler** *(for delayed start or custom triggers)*:
+   - Open **Task Scheduler** (`taskschd.msc`) → **Create Basic Task** → Trigger: **When I log on** → Action: **Start a program** → select `NetSpeedTaskbar.exe`.
+   - Or register via PowerShell:
+     ```powershell
+     $action  = New-ScheduledTaskAction -Execute "D:\Path\To\NetSpeedTaskbar.exe"
+     $trigger = New-ScheduledTaskTrigger -AtLogOn
+     Register-ScheduledTask -TaskName "NetSpeedTaskbar" -Action $action -Trigger $trigger
+     ```
 
 ### Clean Uninstall / Reset
 1. Right-click the widget and click **Exit** (or run `Stop-Process -Name NetSpeedTaskbar`).

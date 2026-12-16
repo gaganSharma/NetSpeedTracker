@@ -31,7 +31,6 @@ enum class SystemTheme : uint32_t {
 struct UserConfiguration {
     DisplayMode displayMode       = DisplayMode::Docked;
     SpeedUnit   speedUnit         = SpeedUnit::BytesPerSec;
-    // bool        startWithWindows  = false; // Startup registration disabled
     int         floatingPosX      = 100;
     int         floatingPosY      = 100;
     int         refreshIntervalMs = constants::kDefaultRefreshMs;

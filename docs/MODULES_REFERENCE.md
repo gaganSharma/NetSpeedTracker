@@ -71,7 +71,7 @@ flowchart TD
 - **Validation & Persistence**:
   - `Sanitize()` clamps `refreshIntervalMs` to `[250, 5000]` and normalizes invalid enum values while preserving signed negative multi-monitor coordinates via `int32_t` ↔ `DWORD` conversion.
   - `Equals()` enables diff-checked saves; `ResetToDefaults()` restores default preferences.
-  - Windows `HKCU\...\Run` startup registration methods are intentionally commented out so the application never modifies system startup entries.
+  - Contains zero `CurrentVersion\Run` startup registration code; boot launch is left to the user via `shell:startup` or Task Scheduler.
 
 ### `AppController` (`include/netspeed/app/AppController.h`)
 - **Broadcast & Crash Resilience**:
