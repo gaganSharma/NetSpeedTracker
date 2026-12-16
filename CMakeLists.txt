@@ -87,6 +87,7 @@ endif()
 # Native Shell Command Center & Live Telemetry Dashboard CLI
 add_executable(netspeed-ctl
     src/cli/main_cli.cpp
+    resources/netspeed-ctl.rc
 )
 
 target_link_libraries(netspeed-ctl PRIVATE netspeed_cli_core)
@@ -112,6 +113,7 @@ if(BUILD_TESTING)
         tests/test_taskbar.cpp
         tests/test_renderer.cpp
         tests/test_config.cpp
+        tests/test_app.cpp
     )
     target_link_libraries(netspeed_tests PRIVATE netspeed_cli_core)
 

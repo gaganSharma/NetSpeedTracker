@@ -13,6 +13,9 @@ NetSpeedWidget/
 ├── README.md                    # Public GitHub repository README
 ├── docs/
 │   ├── PROJECT_README.md        # This developer & project guide
+│   ├── USER_GUIDE.md            # End-user guide, Registry settings & troubleshooting
+│   ├── CLI_REFERENCE.md         # netspeed-ctl subcommands, TUI hotkeys & JSON schema
+│   ├── MODULES_REFERENCE.md     # Deep C++17 module internals & 192-assertion test suite
 │   └── NetSpeedTaskbar — Software Architecture & Design Document (SADD).md
 ├── include/netspeed/
 │   ├── core/
@@ -21,7 +24,7 @@ NetSpeedWidget/
 │   ├── model/
 │   │   └── Types.h              # Logical ERD entities & enums
 │   ├── config/
-│   │   └── ConfigManager.h      # HKCU Registry persistence & startup key sync
+│   │   └── ConfigManager.h      # HKCU Registry persistence (startup sync disabled)
 │   ├── telemetry/
 │   │   └── TelemetryEngine.h    # GetIfTable2 polling, delta clamping, speed formatting
 │   ├── taskbar/
@@ -37,13 +40,14 @@ NetSpeedWidget/
 │       └── CommandCenter.h      # CLI arg parser, interactive command bar, 1 Hz dashboard loop
 ├── src/                         # Module implementations mirroring include/netspeed/ (plus src/cli/main_cli.cpp)
 ├── resources/
-│   ├── resource.h               # Menu & version resource IDs
+│   ├── resource.h               # Menu IDs & shared VersionInfo macros
 │   ├── NetSpeedTaskbar.manifest # PerMonitorV2 DPI awareness + asInvoker UAC manifest
-│   └── NetSpeedTaskbar.rc       # Embedded manifest & VS_VERSION_INFO
+│   ├── NetSpeedTaskbar.rc       # Embedded manifest & VS_VERSION_INFO for NetSpeedTaskbar.exe
+│   └── netspeed-ctl.rc          # Embedded VS_VERSION_INFO for netspeed-ctl.exe
 ├── scripts/
-│   ├── build_mingw.ps1          # Direct MinGW / TDM-GCC PowerShell build & test script
+│   ├── build_mingw.ps1          # Direct MinGW / TDM-GCC PowerShell build & test script (-OutDir, -SkipGui)
 │   └── build_msvc.bat           # Direct MSVC x64 Release build script
-└── tests/                       # Zero-dependency C++17 unit tests
+└── tests/                       # Zero-dependency C++17 unit tests (6 suites, 192 assertions)
 ```
 
 ## Module Map
@@ -51,7 +55,7 @@ NetSpeedWidget/
 | Module | Header / Source | Responsibility |
 | :--- | :--- | :--- |
 | **AppController** | `include/netspeed/app/AppController.h` · `src/app/AppController.cpp` | Single-instance mutex (`Local\NetSpeedTaskbar_SingleInstance`), PerMonitorV2 DPI setup, Win32 message loop, `WM_TIMER` (1 Hz), context menu |
-| **ConfigManager** | `include/netspeed/config/ConfigManager.h` · `src/config/ConfigManager.cpp` | `HKCU\Software\NetSpeedTaskbar` `REG_DWORD` persistence and `HKCU\...\Run` startup sync |
+| **ConfigManager** | `include/netspeed/config/ConfigManager.h` · `src/config/ConfigManager.cpp` | `HKCU\Software\NetSpeedTaskbar` `REG_DWORD` persistence (startup registration disabled) |
 | **TelemetryEngine** | `include/netspeed/telemetry/TelemetryEngine.h` · `src/telemetry/TelemetryEngine.cpp` | `GetIfTable2` polling, physical hardware NIC filtering, anomaly clamping (`elapsedSec > 5.0` or counter reset), unit formatting |
 | **TaskbarDocker** | `include/netspeed/taskbar/TaskbarDocker.h` · `src/taskbar/TaskbarDocker.cpp` | `Shell_TrayWnd` / `TrayNotifyWnd` geometry sync (`SWP_NOACTIVATE`), `WS_CHILD` / `WS_POPUP` switching, `TaskbarCreated` recovery |
 | **WidgetRenderer** | `include/netspeed/ui/WidgetRenderer.h` · `src/ui/WidgetRenderer.cpp` | DPI-scaled `ANTIALIASED_QUALITY` fonts, off-screen `BitBlt` double-buffering, `LWA_COLORKEY` (`RGB(1,1,1)`), Light/Dark palettes, DWM corners |
@@ -97,6 +101,13 @@ scripts\build_msvc.bat
 
 ## Testing & Code Style
 
-- **Unit Tests**: Pure-logic modules (e.g., `TelemetryEngine::ComputeClampedRate`, `TelemetryEngine::FormatSpeed`) are tested via the zero-dependency runner in `tests/test_main.cpp` and `tests/test_telemetry.cpp`.
+- **Unit Tests**: Zero-dependency C++17 test runner (`tests/test_main.cpp`) covering 6 suites (**192 assertions**): `test_telemetry.cpp`, `test_cli.cpp`, `test_taskbar.cpp`, `test_renderer.cpp` (real 32-bit DIB pixel checks), `test_config.cpp` (isolated HKCU round-trips), and `test_app.cpp` (command reducer & single-instance mutex). See [MODULES_REFERENCE.md](MODULES_REFERENCE.md#4-testing-architecture-tests) for details.
 - **Formatting**: Controlled by `.clang-format` (Google-based style, C++17, 4-space indent, 100-column limit).
 - **Warnings**: Keep builds warning-free under `/W4` (MSVC) and `-Wall -Wextra -Wpedantic` (MinGW/GCC).
+
+## Additional Documentation
+
+- [USER_GUIDE.md](USER_GUIDE.md) — End-user manual, Registry schema, and troubleshooting
+- [CLI_REFERENCE.md](CLI_REFERENCE.md) — `netspeed-ctl` commands, TUI controls, and JSON output
+- [MODULES_REFERENCE.md](MODULES_REFERENCE.md) — Runtime architecture diagram and module internals
+- [NetSpeedTaskbar — Software Architecture & Design Document (SADD).md](NetSpeedTaskbar%20%E2%80%94%20Software%20Architecture%20%26%20Design%20Document%20%28SADD%29.md) — Architecture specification, ERD, and ADRs

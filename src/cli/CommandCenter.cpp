@@ -495,8 +495,8 @@ int CommandCenter::RunStatus() const {
               << "  Speed Unit     : "
               << (config.speedUnit == model::SpeedUnit::BitsPerSec ? "bps (SI)" : "B/s (IEC)")
               << "\n"
-              << "  Start w/ Win   : " << (config.startWithWindows ? "Enabled" : "Disabled")
-              << "\n"
+              // << "  Start w/ Win   : " << (config.startWithWindows ? "Enabled" : "Disabled")
+              // << "\n"
               << "  Refresh (ms)   : " << config.refreshIntervalMs << "\n";
     return 0;
 }

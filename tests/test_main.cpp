@@ -5,6 +5,7 @@ int RunCliTests();
 int RunTaskbarTests();
 int RunRendererTests();
 int RunConfigTests();
+int RunAppTests();
 
 int main() {
     int failures = 0;
@@ -13,6 +14,7 @@ int main() {
     failures += RunTaskbarTests();
     failures += RunRendererTests();
     failures += RunConfigTests();
+    failures += RunAppTests();
 
     if (failures == 0) {
         std::cout << "All tests passed.\n";

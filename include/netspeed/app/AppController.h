@@ -1,18 +1,31 @@
 #pragma once
 
 #include "netspeed/config/ConfigManager.h"
+#include "netspeed/core/Constants.h"
 #include "netspeed/model/Types.h"
 #include "netspeed/taskbar/TaskbarDocker.h"
 #include "netspeed/telemetry/TelemetryEngine.h"
 #include "netspeed/ui/WidgetRenderer.h"
 
+#include <string>
+
 namespace netspeed::app {
 
+// Result of applying a context-menu command to UserConfiguration.
+struct CommandOutcome {
+    bool configChanged = false;
+    bool modeChanged   = false;
+    bool unitChanged   = false;
+    bool requestExit   = false;
+};
+
 // Top-level application coordinator: enforces single-instance mutex, configures DPI awareness,
-// owns the Win32 window & message loop, drives the 1 Hz WM_TIMER tick, and handles menus.
+// owns the hidden top-level sentinel window (for TaskbarCreated / power / session broadcasts)
+// and visible widget window, drives the 1 Hz WM_TIMER tick, and handles context menus.
 class AppController {
 public:
-    AppController() = default;
+    explicit AppController(std::wstring          mutexName     = constants::kMutexName,
+                           config::ConfigManager configManager = config::ConfigManager{});
     ~AppController();
 
     AppController(const AppController&) = delete;
@@ -21,14 +34,28 @@ public:
     // Entry point invoked from wWinMain. Returns process exit code.
     int Run(HINSTANCE instance, int showCmd);
 
-private:
+    // Single-instance named mutex management (exposed for isolated unit testing).
     bool AcquireSingleInstanceMutex();
     void ReleaseSingleInstanceMutex() noexcept;
 
-    bool RegisterWindowClass(HINSTANCE instance) const;
+    // Pure helpers (unit-testable without live windows):
+    static CommandOutcome     ReduceCommand(UINT commandId,
+                                            model::UserConfiguration& config) noexcept;
+    static model::DisplayMode ResolveEffectiveMode(
+        const model::WidgetWindowState& state) noexcept;
+    static bool               ShouldExitOnWidgetDestroy(bool userRequestedExit) noexcept;
+
+private:
+    bool RegisterWindowClasses(HINSTANCE instance) const;
+    bool CreateSentinelWindow(HINSTANCE instance);
     bool CreateWidgetWindow(HINSTANCE instance);
     void StartTelemetryTimer();
     void StopTelemetryTimer() noexcept;
+    void StartRecoveryTimer();
+    void StopRecoveryTimer() noexcept;
+
+    void SaveConfigIfDirty();
+    bool RecreateWidgetAfterExplorerRestart();
 
     void OnTimerTick();
     void OnPaint();
@@ -37,21 +64,36 @@ private:
     void OnDpiChanged(int newDpi, const RECT* suggestedRect);
     void OnDisplayOrThemeChanged();
     void OnTaskbarCreated();
-    void OnDestroy();
+    void OnPowerBroadcast(WPARAM powerEvent);
+    void OnWidgetDestroy();
+    void RequestGracefulExit();
 
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT                 HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-    HINSTANCE instance_           = nullptr;
-    HANDLE    singleInstanceMutex_ = nullptr;
-    UINT      taskbarCreatedMsg_  = 0;
+    static LRESULT CALLBACK StaticSentinelWndProc(HWND   hwnd,
+                                                  UINT   msg,
+                                                  WPARAM wParam,
+                                                  LPARAM lParam);
+    LRESULT                 HandleSentinelMessage(HWND   hwnd,
+                                                  UINT   msg,
+                                                  WPARAM wParam,
+                                                  LPARAM lParam);
+
+    std::wstring mutexName_;
+    HINSTANCE    instance_            = nullptr;
+    HANDLE       singleInstanceMutex_ = nullptr;
+    HWND         sentinelHwnd_        = nullptr;
+    UINT         taskbarCreatedMsg_   = 0;
+    bool         userRequestedExit_   = false;
 
     model::UserConfiguration config_{};
+    model::UserConfiguration lastSavedConfig_{};
     model::WidgetWindowState windowState_{};
     model::DisplayContext    displayContext_{};
     model::FormattedSpeeds   latestSpeeds_{};
 
-    config::ConfigManager      configManager_{};
+    config::ConfigManager      configManager_;
     telemetry::TelemetryEngine telemetryEngine_{};
     taskbar::TaskbarDocker     taskbarDocker_{};
     ui::WidgetRenderer         renderer_{};

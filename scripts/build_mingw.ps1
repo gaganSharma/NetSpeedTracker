@@ -37,10 +37,12 @@ $cliCoreSources = @(
 $winLibs = @("-liphlpapi", "-ldwmapi", "-luser32", "-lgdi32", "-ladvapi32")
 $linkFlags = @("-static-libgcc", "-static-libstdc++")
 
+$rcDefines = if ($DebugBuild) { @("-D", "_DEBUG") } else { @("-D", "NDEBUG") }
+
 if (-not $SkipGui) {
     Write-Host "[1/4] Compiling Win32 resources..."
     $resObj = Join-Path $objDir "NetSpeedTaskbar.res.o"
-    & windres -Iresources resources/NetSpeedTaskbar.rc -O coff -o $resObj
+    & windres -Iresources @rcDefines resources/NetSpeedTaskbar.rc -O coff -o $resObj
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host "[2/4] Building NetSpeedTaskbar.exe..."
@@ -51,15 +53,18 @@ if (-not $SkipGui) {
 }
 
 Write-Host "[3/4] Building netspeed-ctl.exe..."
+$cliResObj = Join-Path $objDir "netspeed-ctl.res.o"
+& windres -Iresources @rcDefines resources/netspeed-ctl.rc -O coff -o $cliResObj
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $cliExe = Join-Path $buildDir "netspeed-ctl.exe"
-& g++ @commonFlags -municode src/cli/main_cli.cpp @cliCoreSources @coreSources -o $cliExe @linkFlags @winLibs
+& g++ @commonFlags -municode src/cli/main_cli.cpp @cliCoreSources @coreSources $cliResObj -o $cliExe @linkFlags @winLibs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host "Built: $cliExe"
 
 if ($RunTests) {
     Write-Host "[4/4] Building and running unit tests..."
     $testExe = Join-Path $buildDir "netspeed_tests.exe"
-    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_config.cpp @cliCoreSources @coreSources -o $testExe @linkFlags @winLibs
+    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_config.cpp tests/test_app.cpp @cliCoreSources @coreSources -o $testExe @linkFlags @winLibs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $testExe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

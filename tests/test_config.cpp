@@ -25,16 +25,6 @@ void ExpectEqInt(int actual, int expected, const char* name) {
     }
 }
 
-void ExpectEqWstr(const std::wstring& actual, const std::wstring& expected, const char* name) {
-    if (actual != expected) {
-        std::wcerr << L"[FAIL] " << name << L": expected '" << expected << L"', got '" << actual
-                   << L"'\n";
-        ++gConfigFailures;
-    } else {
-        std::cout << "[PASS] " << name << "\n";
-    }
-}
-
 // Ensures the temporary PID-scoped HKCU test subkey tree is always deleted on scope exit.
 struct TempRegistryTreeGuard {
     std::wstring rootPath;
@@ -88,9 +78,12 @@ void TestSanitizeAndEquals() {
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsSpeedUnitDiff");
     b = a;
 
+    /*
+    // Startup registration disabled
     b.startWithWindows = true;
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsStartupDiff");
     b = a;
+    */
 
     b.floatingPosX = -50;
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsPosXDiff");
@@ -100,25 +93,10 @@ void TestSanitizeAndEquals() {
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsIntervalDiff");
 }
 
-void TestFormatStartupCommand() {
-    using netspeed::config::ConfigManager;
-
-    ExpectEqWstr(ConfigManager::FormatStartupCommand(L"C:\\Program Files\\NetSpeed\\app.exe"),
-                 L"\"C:\\Program Files\\NetSpeed\\app.exe\"",
-                 "FormatStartupCommand_QuotesPathWithSpaces");
-
-    ExpectEqWstr(ConfigManager::FormatStartupCommand(L"  \"C:\\Tools\\app.exe\"  "),
-                 L"\"C:\\Tools\\app.exe\"",
-                 "FormatStartupCommand_DeduplicatesExistingQuotes");
-
-    ExpectEqWstr(ConfigManager::FormatStartupCommand(L""), L"", "FormatStartupCommand_Empty");
-    ExpectEqWstr(ConfigManager::FormatStartupCommand(L"   \t  "),
-                 L"",
-                 "FormatStartupCommand_WhitespaceOnly");
-    ExpectEqWstr(ConfigManager::FormatStartupCommand(L"\"\""),
-                 L"",
-                 "FormatStartupCommand_EmptyQuotes");
-}
+/*
+// Startup command formatting tests disabled alongside startup registration.
+void TestFormatStartupCommand() { ... }
+*/
 
 void TestIsolatedRegistryRoundTrip() {
     using netspeed::config::ConfigManager;
@@ -128,23 +106,20 @@ void TestIsolatedRegistryRoundTrip() {
 
     const std::wstring rootKey =
         L"Software\\NetSpeedTaskbar_UnitTest_" + std::to_wstring(GetCurrentProcessId());
-    const std::wstring configKey  = rootKey + L"\\Config";
-    const std::wstring startupKey = rootKey + L"\\Run";
+    const std::wstring configKey = rootKey + L"\\Config";
 
     TempRegistryTreeGuard cleanup(rootKey);
-    ConfigManager         mgr(configKey, startupKey, L"NetSpeedTaskbarTest");
+    ConfigManager         mgr(configKey);
 
     // 1. Missing key returns exact defaults
     const UserConfiguration missingLoaded = mgr.Load();
     ExpectTrue(ConfigManager::Equals(missingLoaded, UserConfiguration{}),
                "Registry_MissingKeyLoadsDefaults");
-    ExpectTrue(!mgr.IsStartupRegistered(), "Registry_MissingRunKeyNotRegistered");
 
     // 2. Round-trip persistence (skipped cleanly if restricted sandbox denies HKCU writes)
     UserConfiguration custom{};
     custom.displayMode       = DisplayMode::Floating;
     custom.speedUnit         = SpeedUnit::BitsPerSec;
-    custom.startWithWindows  = true;
     custom.floatingPosX      = -1280;
     custom.floatingPosY      = -240;
     custom.refreshIntervalMs = 500;
@@ -161,30 +136,21 @@ void TestIsolatedRegistryRoundTrip() {
     ExpectEqInt(reloaded.floatingPosX, -1280, "Registry_RoundTripNegativePosX");
     ExpectEqInt(reloaded.floatingPosY, -240, "Registry_RoundTripNegativePosY");
 
-    // 3. Explicit startup registration + inspection + idempotent removal
-    const std::wstring fakeExe = L"C:\\Program Files\\NetSpeedTaskbar\\NetSpeedTaskbar.exe";
-    ExpectTrue(mgr.SyncStartupRegistration(true, fakeExe), "Registry_StartupEnableSuccess");
-    ExpectTrue(mgr.IsStartupRegistered(), "Registry_StartupIsRegisteredAfterEnable");
-    ExpectEqWstr(mgr.GetRegisteredStartupCommand(),
-                 L"\"C:\\Program Files\\NetSpeedTaskbar\\NetSpeedTaskbar.exe\"",
-                 "Registry_StartupCommandMatchesQuotedExe");
+    /*
+    // Startup registration round-trip tests disabled alongside startup registration.
+    */
 
-    ExpectTrue(mgr.SyncStartupRegistration(false), "Registry_StartupDisableSuccess");
-    ExpectTrue(!mgr.IsStartupRegistered(), "Registry_StartupNotRegisteredAfterDisable");
-    ExpectTrue(mgr.SyncStartupRegistration(false), "Registry_StartupDisableIdempotent");
-
-    // 4. ResetToDefaults restores defaults and clears startup entry
+    // 3. ResetToDefaults restores defaults
     ExpectTrue(mgr.ResetToDefaults(), "Registry_ResetToDefaultsSuccess");
     ExpectTrue(ConfigManager::Equals(mgr.Load(), UserConfiguration{}),
                "Registry_ResetToDefaultsRestoresValues");
-    ExpectTrue(!mgr.IsStartupRegistered(), "Registry_ResetToDefaultsClearsStartup");
 }
 
 } // namespace
 
 int RunConfigTests() {
     TestSanitizeAndEquals();
-    TestFormatStartupCommand();
+    // TestFormatStartupCommand(); // Disabled
     TestIsolatedRegistryRoundTrip();
     return gConfigFailures;
 }
