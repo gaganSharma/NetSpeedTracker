@@ -1,0 +1,115 @@
+# Chapter 8: Testing, Resources & Build Packaging
+
+> **Previous**: [Chapter 7: CLI Command Center & ANSI TUI](07-cli-tui-and-ansi-dashboard.md) · **Back to Index**: [Learning Guide Index](README.md)
+
+## Learning Objectives
+- Learn how to unit-test a native Win32 C++ codebase with **zero external test frameworks** (216 assertions across 7 suites).
+- Master the **Pure Functional Seam** and **Headless 32-bit DIB Pixel Testing** patterns.
+- Learn safe OS-level testing via injectable Registry subkeys and PID-scoped named mutexes.
+- Understand Win32 application manifests (`PerMonitorV2`, `asInvoker`), `VS_VERSION_INFO` resources (`.rc`), static library layering in `CMakeLists.txt`, and MSVC vs. MinGW/TDM-GCC packaging.
+
+## Files Covered
+- `tests/test_main.cpp` and `tests/test_*.cpp` (all 7 suites)
+- `resources/resource.h`, `resources/NetSpeedTaskbar.manifest`, `resources/NetSpeedTaskbar.rc`, `resources/netspeed-ctl.rc`
+- `CMakeLists.txt`, `CMakePresets.json`, `Makefile`, `scripts/build_mingw.ps1`, `scripts/build_msvc.bat`
+
+---
+
+## Architecture & Mental Model
+
+Notice how the build graph shares compiled modules cleanly without duplicating source files:
+
+```mermaid
+flowchart TD
+    Core["netspeed_core (STATIC LIB)<br/>AppController, DashboardStats, ConfigManager,<br/>TaskbarDocker, TelemetryEngine, FlyoutMenu, WidgetRenderer"]
+    CliCore["netspeed_cli_core (STATIC LIB)<br/>SparklineRenderer, ConsoleSession, CommandCenter"]
+    Core --> Gui["NetSpeedTaskbar.exe<br/>(WIN32 GUI + NetSpeedTaskbar.rc)"]
+    Core --> CliCore
+    CliCore --> Cli["netspeed-ctl.exe<br/>(CONSOLE + netspeed-ctl.rc)"]
+    CliCore --> Tests["netspeed_tests.exe<br/>(7 Test Suites, 216 Assertions)"]
+```
+
+---
+
+## Annotated Code Walkthrough
+
+### 1. Four Testing Patterns Used Across Our 216 Assertions
+
+Win32 GUI apps are notoriously hard to unit test—unless you design clean **seams** into every module:
+
+| Pattern | Example in This Codebase | Why It Works |
+| :--- | :--- | :--- |
+| **1. Pure Static Math & State Reducers** | `TelemetryEngine::ComputeClampedRate`, `TaskbarDocker::ComputeDockedGeometry`, `AppController::ReduceCommand`, `FlyoutMenu::HitTest`, `CommandCenter::ParseCommand` | Zero OS side effects; runs identically on any Windows machine or headless CI server in microseconds. |
+| **2. Pure Data Injection Seam** | `TelemetryEngine::IngestSample(tickMs, readings)` | Tests multi-NIC joins, disconnects, sleep spikes, and counter resets deterministically without generating live network traffic! |
+| **3. Real 32-Bit DIB Pixel Verification** | `WidgetRenderer::PaintToDc` (`test_renderer.cpp`) & `FlyoutMenu::PaintToDc` (`test_flyout.cpp`) | Allocates an in-memory 32-bit `CreateDIBSection`, runs the real GDI renderer, and reads raw BGRA pixels to assert exact `RGB(1, 1, 1)` colour-key corners, Floating borders, and non-background text ink! |
+| **4. PID-Scoped Isolated OS Resources** | `ConfigManager(L"Software\\NetSpeedTaskbar_UnitTest_" + pid)` + `TempRegistryTreeGuard` (`test_config.cpp`), `AppController(L"Local\\NetSpeedTaskbar_UnitTest_" + pid)` (`test_app.cpp`) | Tests real Windows Registry and named-mutex APIs without ever touching the user's real settings or conflicting with a running `NetSpeedTaskbar.exe`! |
+
+**Inspecting Raw DIB Pixels (`tests/test_renderer.cpp`):**
+```cpp
+BITMAPINFO bmi{};
+bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
+bmi.bmiHeader.biWidth       = w;
+bmi.bmiHeader.biHeight      = -h; // Negative height = top-down row order (row 0 at top!)
+bmi.bmiHeader.biPlanes      = 1;
+bmi.bmiHeader.biBitCount    = 32;
+bmi.bmiHeader.biCompression = BI_RGB;
+
+HBITMAP bmp = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &rawBits, nullptr, 0);
+```
+And reading a pixel at `(x, y)`:
+```cpp
+COLORREF PixelAt(int x, int y) const noexcept {
+    const uint32_t bgra = pixels[y * width + x];
+    const BYTE b = static_cast<BYTE>(bgra & 0xFF);
+    const BYTE g = static_cast<BYTE>((bgra >> 8) & 0xFF);
+    const BYTE r = static_cast<BYTE>((bgra >> 16) & 0xFF);
+    return RGB(r, g, b);
+}
+```
+Notice two classic Win32 bitmap gotchas handled here:
+1. **`biHeight = -h`**: Positive height in Win32 DIBs is *bottom-up* (row 0 is the bottom of the image!). Setting negative height makes memory layout intuitive top-down (`pixels[y * width + x]`).
+2. **BGRA Byte Order**: 32-bit Win32 `BI_RGB` pixels store Blue in the lowest byte, then Green, then Red (`0x00RRGGBB` in little-endian `uint32_t`), whereas `RGB(r, g, b)` packs Red in the lowest byte!
+
+### 2. Win32 Manifest & `VS_VERSION_INFO` Packaging (`resources/`)
+
+**Application Manifest (`resources/NetSpeedTaskbar.manifest`):**
+- `<requestedExecutionLevel level="asInvoker" uiAccess="false" />`: Tells Windows UAC to launch as a normal standard user (no admin prompt).
+- `<dpiAwareness>PerMonitorV2</dpiAwareness>`: Instructs Windows to deliver crisp unscaled coordinates and `WM_DPICHANGED` notifications per display rather than stretching a blurry 96-DPI bitmap!
+- Embedded into `NetSpeedTaskbar.exe` via resource ID `1` and type `24` (`RT_MANIFEST`) inside `resources/NetSpeedTaskbar.rc`:
+  ```rc
+  1 24 "NetSpeedTaskbar.manifest"
+  ```
+  Note: On MSVC, we pass `/MANIFEST:NO` to the linker (`CMakeLists.txt` line 82 and `scripts/build_msvc.bat`) so `link.exe` doesn't try to emit a second colliding manifest alongside our `.rc` resource!
+
+**`VS_VERSION_INFO` (`resources/resource.h`, `NetSpeedTaskbar.rc`, `netspeed-ctl.rc`):**
+- Centralizes version macros (`VER_MAJOR`, `VER_MINOR`, `VER_PATCH`, `VER_BUILD`) and metadata (`CompanyName`, `ProductName`, `FileDescription`, `LegalCopyright`, `OriginalFilename`) in one header so Windows File Explorer → Properties → Details stays consistent across both `.exe` binaries.
+- Uses `#if defined(_DEBUG) || !defined(NDEBUG)` to tag debug builds with `VS_FF_DEBUG` (`IsDebug: True`) and release builds with `0x0L` (`IsDebug: False`).
+
+### 3. Cross-Toolchain Notes: MSVC vs. MinGW / TDM-GCC
+
+| Aspect | MSVC (`cl.exe` / `rc.exe`) | MinGW / TDM-GCC (`g++` / `windres`) |
+| :--- | :--- | :--- |
+| **Static Zero-Dep Runtime** | `/MT` (Release) / `MSVC_RUNTIME_LIBRARY "MultiThreaded..."` | `-static-libgcc -static-libstdc++` |
+| **Unicode Entry (`wWinMain`/`wmain`)** | Automatic with `/DUNICODE /D_UNICODE` | Requires explicit `-municode` flag |
+| **GUI Subsystem** | `/link /SUBSYSTEM:WINDOWS /MANIFEST:NO` | `-mwindows` |
+| **Strict Warnings** | `/W4 /permissive-` | `-Wall -Wextra -Wpedantic` |
+| **Resource Defines** | `rc /DNDEBUG ...` | `windres -D NDEBUG ...` *(space after `-D`!)* |
+| **Defender Heuristics** | Cleanest for local unsigned builds | Unsigned `-mwindows` + static MinGW runtime may require a local `build\` exclusion in Windows Security |
+
+---
+
+## Pitfalls & "Why Not the Naive Way?"
+
+| Pitfall | What Goes Wrong | How This Codebase Prevents It |
+| :--- | :--- | :--- |
+| **Writing unit tests against production `HKCU\Software\NetSpeedTaskbar`** | Running tests overwrites or deletes the developer's real app settings! | Injects a PID-scoped test subkey + RAII `TempRegistryTreeGuard` calling `RegDeleteTreeW`. |
+| **Forgetting `/MANIFEST:NO` on MSVC with `.rc` manifest** | Linker fails with `CVTRES : fatal error CVT1100: duplicate resource type:MANIFEST`. | Both `CMakeLists.txt` and `scripts/build_msvc.bat` explicitly pass `/MANIFEST:NO`. |
+| **Testing `netspeed_core` only via manual GUI clicking** | Easy to miss subtle DPI, rounding, or multi-monitor bugs. | 216 automated assertions run in `< 0.5 s` via `scripts\build_mingw.ps1 -RunTests` or `ctest`. |
+
+---
+
+## Hands-On Exercises
+
+1. **Run the Full Suite & Inspect Output**: Execute `powershell -ExecutionPolicy Bypass -File scripts\build_mingw.ps1 -OutDir build\verify -RunTests` and read the `[PASS]` lines for all 7 suites.
+2. **Bump the Version to `1.1.0.0`**: Change `VER_MINOR` and `VER_*_STR` in `resources/resource.h`, rebuild, and verify the new version shows up in `(Get-Item build\verify\netspeed-ctl.exe).VersionInfo`.
+3. **Write Your First New Test**: Add a new test case to `tests/test_telemetry.cpp` verifying `TelemetryEngine::FormatSpeed(1.5 * 1024 * 1024 * 1024, SpeedUnit::BytesPerSec)` returns `L"1.5 GB/s"`, then rebuild and run `netspeed_tests.exe`!
