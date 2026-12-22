@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(NetSpeedTaskbar
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "Native Windows Taskbar Network Speed Widget"
     LANGUAGES CXX
 )
@@ -17,6 +17,7 @@ add_library(netspeed_core STATIC
     src/config/ConfigManager.cpp
     src/taskbar/TaskbarDocker.cpp
     src/telemetry/TelemetryEngine.cpp
+    src/todo/TodoStore.cpp
     src/ui/FlyoutMenu.cpp
     src/ui/WidgetRenderer.cpp
 )
@@ -114,6 +115,7 @@ if(BUILD_TESTING)
         tests/test_taskbar.cpp
         tests/test_renderer.cpp
         tests/test_flyout.cpp
+        tests/test_todo.cpp
         tests/test_config.cpp
         tests/test_app.cpp
     )

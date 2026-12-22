@@ -1,0 +1,52 @@
+{
+  "name": "netspeed-taskbar",
+  "displayName": "NetSpeedTaskbar",
+  "version": "1.1.0",
+  "description": "Zero-dependency native C++17 Win32 taskbar network speed monitor, To-Do flyout dashboard, and ANSI CLI command center.",
+  "author": "Gagan Sharma",
+  "copyright": "Copyright (C) 2026 Gagan Sharma",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gaganSharma/NetSpeedTracker.git"
+  },
+  "platform": {
+    "os": "win32",
+    "arch": "x64",
+    "minWindows": "10.0.15063"
+  },
+  "language": {
+    "standard": "C++17",
+    "runtimeDependencies": "none",
+    "win32Libraries": [
+      "iphlpapi",
+      "dwmapi",
+      "user32",
+      "gdi32",
+      "advapi32"
+    ]
+  },
+  "versioning": {
+    "scheme": "semver",
+    "buildDirectoryPattern": "build/v{major}.{minor}.{patch}",
+    "syncedFiles": [
+      "resources/resource.h",
+      "CMakeLists.txt"
+    ]
+  },
+  "binaries": {
+    "gui": "NetSpeedTaskbar.exe",
+    "cli": "netspeed-ctl.exe",
+    "tests": "netspeed_tests.exe"
+  },
+  "scripts": {
+    "build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1",
+    "build:test": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1 -RunTests",
+    "build:debug": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1 -DebugBuild -RunTests",
+    "bump:patch": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1 -Bump patch -RunTests",
+    "bump:minor": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1 -Bump minor -RunTests",
+    "bump:major": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1 -Bump major -RunTests",
+    "build:msvc": "scripts\\build_msvc.bat",
+    "test:cmake": "cmake --preset msvc-release && cmake --build --preset msvc-release && ctest --test-dir build/msvc-release -C Release --output-on-failure"
+  }
+}

@@ -2,27 +2,41 @@
 
 #include "netspeed/cli/DashboardStats.h"
 #include "netspeed/model/Types.h"
+#include "netspeed/todo/TodoStore.h"
 
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace netspeed::ui {
 
 // Interactive actions triggered by clicking controls inside the in-app flyout.
 enum class FlyoutAction {
     None = 0,
+    SelectTabNetwork,
+    SelectTabTodo,
     ModeDocked,
     ModeFloating,
     UnitBytes,
     UnitBits,
     ResetStats,
+    TodoStartAdd,
+    TodoAcceptInput,
+    TodoClearCompleted,
+    TodoToggleItem,
+    TodoDeleteItem,
     Exit
 };
 
+struct FlyoutHitResult {
+    FlyoutAction action = FlyoutAction::None;
+    uint64_t     itemId = 0; // Set for TodoToggleItem / TodoDeleteItem
+};
+
 struct FlyoutSize {
-    int width  = 288;
-    int height = 284;
+    int width  = 304;
+    int height = 336;
 };
 
 struct FlyoutPalette {
@@ -38,41 +52,72 @@ struct FlyoutPalette {
     COLORREF buttonHover    = RGB(68, 68, 68);
     COLORREF buttonActive   = RGB(0, 103, 192);
     COLORREF buttonActiveTx = RGB(255, 255, 255);
+    COLORREF acceptBg       = RGB(16, 124, 65);
+    COLORREF acceptHover    = RGB(24, 152, 82);
     COLORREF dangerHover    = RGB(180, 48, 48);
     COLORREF gridLine       = RGB(62, 62, 62);
+    COLORREF inputBg        = RGB(38, 38, 38);
 };
 
-// DPI-scaled internal layout geometry for the flyout panels and interactive buttons.
+struct TodoRowRects {
+    uint64_t itemId    = 0;
+    RECT     rowRect   = {0, 0, 0, 0};
+    RECT     checkRect = {0, 0, 0, 0};
+    RECT     textRect  = {0, 0, 0, 0};
+    RECT     deleteBtn = {0, 0, 0, 0};
+};
+
+// DPI-scaled internal layout geometry for both tabs (Network & To-Do).
 struct FlyoutLayout {
-    RECT headerRect       = {0, 0, 0, 0};
-    RECT downloadCard     = {0, 0, 0, 0};
-    RECT uploadCard       = {0, 0, 0, 0};
-    RECT graphCard        = {0, 0, 0, 0};
-    RECT graphPlotRect    = {0, 0, 0, 0};
-    RECT modeDockedBtn    = {0, 0, 0, 0};
-    RECT modeFloatingBtn  = {0, 0, 0, 0};
-    RECT unitBytesBtn     = {0, 0, 0, 0};
-    RECT unitBitsBtn      = {0, 0, 0, 0};
-    RECT resetBtn         = {0, 0, 0, 0};
-    RECT exitBtn          = {0, 0, 0, 0};
+    // Shared header & tab bar
+    RECT headerRect      = {0, 0, 0, 0};
+    RECT tabNetworkBtn   = {0, 0, 0, 0};
+    RECT tabTodoBtn      = {0, 0, 0, 0};
+
+    // Network tab controls
+    RECT downloadCard    = {0, 0, 0, 0};
+    RECT uploadCard      = {0, 0, 0, 0};
+    RECT graphCard       = {0, 0, 0, 0};
+    RECT graphPlotRect   = {0, 0, 0, 0};
+    RECT modeDockedBtn   = {0, 0, 0, 0};
+    RECT modeFloatingBtn = {0, 0, 0, 0};
+    RECT unitBytesBtn    = {0, 0, 0, 0};
+    RECT unitBitsBtn     = {0, 0, 0, 0};
+    RECT resetBtn        = {0, 0, 0, 0};
+
+    // To-Do tab controls
+    RECT todoHeaderRect  = {0, 0, 0, 0};
+    RECT todoAddBtn      = {0, 0, 0, 0};
+    RECT todoInputBox    = {0, 0, 0, 0};
+    RECT todoEditRect    = {0, 0, 0, 0};
+    RECT todoAcceptBtn   = {0, 0, 0, 0};
+    RECT todoListRect    = {0, 0, 0, 0};
+    RECT todoClearBtn    = {0, 0, 0, 0};
+
+    // Shared footer Exit button
+    RECT exitBtn         = {0, 0, 0, 0};
 };
 
 // Snapshot of live state rendered by the flyout window.
 struct FlyoutViewModel {
-    const cli::DashboardStats* stats       = nullptr;
-    model::DisplayMode         displayMode = model::DisplayMode::Docked;
-    model::SpeedUnit           speedUnit   = model::SpeedUnit::BytesPerSec;
-    model::SystemTheme         theme       = model::SystemTheme::Dark;
-    int                        dpiScale    = constants::kBaseDpi;
-    FlyoutAction               hovered     = FlyoutAction::None;
+    const cli::DashboardStats*        stats       = nullptr;
+    const std::vector<todo::TodoItem>* todos      = nullptr;
+    model::DashboardTab               activeTab   = model::DashboardTab::Network;
+    model::DisplayMode                displayMode = model::DisplayMode::Docked;
+    model::SpeedUnit                  speedUnit   = model::SpeedUnit::BytesPerSec;
+    model::SystemTheme                theme       = model::SystemTheme::Dark;
+    int                               dpiScale    = constants::kBaseDpi;
+    bool                              addingTodo  = false;
+    int                               todoScroll  = 0;
+    FlyoutHitResult                   hovered{};
 };
 
-// Native Windows 11-style in-app flyout dashboard & quick-action menu.
-// Built purely with Win32 GDI + DWM (zero external dependencies), double-buffered,
-// DPI-scaled, Light/Dark themed, and auto-dismissed on focus loss or Escape.
+// Native Windows 11-style tabbed in-app flyout dashboard (Network + To-Do).
+// Built purely with Win32 GDI + DWM + native EDIT control (zero external dependencies).
 class FlyoutMenu {
 public:
-    using ActionCallback = std::function<void(FlyoutAction)>;
+    using ActionCallback = std::function<void(FlyoutAction, uint64_t)>;
+    using TodoAddCallback = std::function<void(const std::wstring&)>;
 
     FlyoutMenu() = default;
     ~FlyoutMenu();
@@ -80,20 +125,21 @@ public:
     FlyoutMenu(const FlyoutMenu&) = delete;
     FlyoutMenu& operator=(const FlyoutMenu&) = delete;
 
-    // Registers window class and creates the hidden flyout popup window.
-    bool Initialize(HINSTANCE instance, ActionCallback onAction);
+    // Registers window class and creates the hidden flyout popup window and child EDIT input.
+    bool Initialize(HINSTANCE       instance,
+                    ActionCallback  onAction,
+                    TodoAddCallback onTodoAdd = {});
 
     // Destroys the flyout window and releases all cached GDI resources.
     void Shutdown() noexcept;
 
     // Shows the flyout anchored cleanly to widgetScreenRect inside the monitor work area.
-    bool ShowAnchored(const RECT&            widgetScreenRect,
-                      const FlyoutViewModel& viewModel);
+    bool ShowAnchored(const RECT& widgetScreenRect, const FlyoutViewModel& viewModel);
 
     // Hides the flyout cleanly without destroying its window or cached fonts.
     void Hide() noexcept;
 
-    // Updates live telemetry/state and repaints if currently visible.
+    // Updates live telemetry/todo state and repaints if currently visible.
     void UpdateState(const FlyoutViewModel& viewModel);
 
     bool IsVisible() const noexcept;
@@ -107,38 +153,66 @@ public:
                    const FlyoutViewModel& viewModel);
 
     // Pure static helpers (unit-testable without an HWND):
-    static FlyoutSize    ComputeScaledSize(int dpi) noexcept;
-    static POINT         ComputeAnchorPosition(const RECT& widgetScreenRect,
-                                               const RECT& workArea,
-                                               int         flyoutWidth,
-                                               int         flyoutHeight,
-                                               int         dpi) noexcept;
-    static FlyoutLayout  ComputeLayout(int width, int height, int dpi) noexcept;
-    static FlyoutAction  HitTest(int x, int y, const FlyoutLayout& layout) noexcept;
-    static FlyoutPalette GetPaletteForTheme(model::SystemTheme theme) noexcept;
+    static FlyoutSize                ComputeScaledSize(int dpi) noexcept;
+    static POINT                     ComputeAnchorPosition(const RECT& widgetScreenRect,
+                                                           const RECT& workArea,
+                                                           int         flyoutWidth,
+                                                           int         flyoutHeight,
+                                                           int         dpi) noexcept;
+    static FlyoutLayout              ComputeLayout(int  width,
+                                                   int  height,
+                                                   int  dpi,
+                                                   bool addingTodo = false) noexcept;
+    static std::vector<TodoRowRects> ComputeTodoRows(const RECT&                        listRect,
+                                                     const std::vector<todo::TodoItem>& items,
+                                                     int                                scrollOffset,
+                                                     int                                dpi);
+    static FlyoutHitResult           HitTest(int                                x,
+                                             int                                y,
+                                             model::DashboardTab                activeTab,
+                                             bool                               addingTodo,
+                                             const FlyoutLayout&                layout,
+                                             const std::vector<TodoRowRects>&   todoRows = {}) noexcept;
+    static FlyoutPalette             GetPaletteForTheme(model::SystemTheme theme) noexcept;
 
 private:
     bool EnsureFonts(int dpi);
     void DestroyFonts() noexcept;
+    void EnsureInputBrush(COLORREF bgColor);
+    void DestroyInputBrush() noexcept;
     void ApplyDwmAppearance(model::SystemTheme theme) const;
+    void SyncEditControlVisibility();
+    void BeginTodoInput();
+    void CommitTodoInput();
+    void CancelTodoInput();
     void UpdateHover(int x, int y);
+    void ScrollTodoList(int deltaNotches);
 
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT                 HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-    HWND            hwnd_           = nullptr;
-    ActionCallback  onAction_{};
-    FlyoutViewModel viewModel_{};
-    FlyoutLayout    layout_{};
-    bool            trackingMouse_  = false;
-    bool            visible_        = false;
-    uint64_t        lastHideTickMs_ = 0;
+    static LRESULT CALLBACK EditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-    int             fontDpi_        = 0;
-    HFONT           titleFont_      = nullptr;
-    HFONT           valueFont_      = nullptr;
-    HFONT           labelFont_      = nullptr;
-    HFONT           smallFont_      = nullptr;
+    HWND                      hwnd_           = nullptr;
+    HWND                      editHwnd_       = nullptr;
+    WNDPROC                   origEditProc_   = nullptr;
+    ActionCallback            onAction_{};
+    TodoAddCallback           onTodoAdd_{};
+    FlyoutViewModel           viewModel_{};
+    FlyoutLayout              layout_{};
+    std::vector<TodoRowRects> todoRows_{};
+    bool                      trackingMouse_  = false;
+    bool                      visible_        = false;
+    uint64_t                  lastHideTickMs_ = 0;
+
+    int      fontDpi_         = 0;
+    HFONT    titleFont_       = nullptr;
+    HFONT    valueFont_       = nullptr;
+    HFONT    labelFont_       = nullptr;
+    HFONT    smallFont_       = nullptr;
+    HFONT    strikeFont_      = nullptr;
+    HBRUSH   inputBrush_      = nullptr;
+    COLORREF inputBrushColor_ = CLR_INVALID;
 };
 
 } // namespace netspeed::ui

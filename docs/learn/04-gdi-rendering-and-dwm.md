@@ -148,6 +148,12 @@ Because TDM-GCC 10.3.0's `<dwmapi.h>` predates Windows 11! Passing the official 
 
 ---
 
+## Upgrade Note (v1.1.0): Full-Container Clickability via Premultiplied ARGB (`UpdateLayeredWindow`)
+
+In `v1.1.0`, `WidgetRenderer` added `RenderArgbSurface()` + `RenderLayered()` using **`UpdateLayeredWindow(..., ULW_ALPHA)`**:
+- **Why?** Under `LWA_COLORKEY`, Windows treats every pixel matching `RGB(1, 1, 1)` as **mouse-hit-transparent (click-through)**, meaning clicking empty padding inside the taskbar container passed straight through to `Shell_TrayWnd` instead of opening the flyout!
+- **How `RenderLayered()` fixes it**: By filling Docked background pixels with premultiplied `alpha = 1` (`0x01000000`, `0.39%` opacity—visually indistinguishable from transparent over Mica/Acrylic), Windows hit-tests **100% of the `88×36` taskbar container**, while `CompositeMaskedText` composites greyscale `ANTIALIASED_QUALITY` glyphs onto the 32-bit ARGB DIB using Porter-Duff `source-over` math.
+
 ## Hands-On Exercises
 
 1. **Inspect GDI Handle Count**: Open Task Manager → Details tab → right-click column headers → enable **GDI objects**. Watch `NetSpeedTaskbar.exe` over 60 seconds and verify its GDI handle count stays completely flat!

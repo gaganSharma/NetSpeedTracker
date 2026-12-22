@@ -35,6 +35,7 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
 
     config_                     = configManager_.Load();
     lastSavedConfig_            = config_;
+    todoStore_.Load();
     displayContext_.systemTheme = ui::WidgetRenderer::DetectSystemTheme();
     taskbarCreatedMsg_          = taskbar::TaskbarDocker::RegisterTaskbarCreatedMessage();
 
@@ -54,11 +55,17 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
         return 1;
     }
 
-    flyoutMenu_.Initialize(instance_, [this](ui::FlyoutAction action) { OnFlyoutAction(action); });
+    flyoutMenu_.Initialize(
+        instance_,
+        [this](ui::FlyoutAction action, uint64_t itemId) { OnFlyoutAction(action, itemId); },
+        [this](const std::wstring& taskText) { OnTodoAdded(taskText); });
 
     taskbarDocker_.RefreshTaskbarGeometry(displayContext_);
     taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
     renderer_.Initialize(windowState_.hwnd, displayContext_, ResolveEffectiveMode(windowState_));
+
+    // Push initial premultiplied ARGB surface before showing so the full container is immediately clickable.
+    RenderWidget();
 
     // Never steal foreground focus when appearing on startup.
     ShowWindow(windowState_.hwnd, SW_SHOWNOACTIVATE);
@@ -264,6 +271,17 @@ void AppController::SaveConfigIfDirty() {
     }
 }
 
+void AppController::RenderWidget() {
+    if (windowState_.hwnd == nullptr || !IsWindow(windowState_.hwnd)) {
+        return;
+    }
+
+    const model::DisplayMode mode = ResolveEffectiveMode(windowState_);
+    if (!renderer_.RenderLayered(windowState_.hwnd, windowState_, displayContext_, latestSpeeds_, mode)) {
+        InvalidateRect(windowState_.hwnd, nullptr, FALSE);
+    }
+}
+
 bool AppController::RecreateWidgetAfterExplorerRestart() {
     if (userRequestedExit_ || instance_ == nullptr) {
         return false;
@@ -289,17 +307,19 @@ bool AppController::RecreateWidgetAfterExplorerRestart() {
     displayContext_.systemTheme = ui::WidgetRenderer::DetectSystemTheme();
     taskbarDocker_.HandleTaskbarCreated(windowState_, displayContext_, config_);
     renderer_.Initialize(windowState_.hwnd, displayContext_, ResolveEffectiveMode(windowState_));
+    RenderWidget();
 
     ShowWindow(windowState_.hwnd, SW_SHOWNOACTIVATE);
     UpdateWindow(windowState_.hwnd);
     StartTelemetryTimer();
-    InvalidateRect(windowState_.hwnd, nullptr, FALSE);
     return true;
 }
 
 ui::FlyoutViewModel AppController::BuildFlyoutViewModel() const noexcept {
     ui::FlyoutViewModel vm{};
     vm.stats       = &sessionStats_;
+    vm.todos       = &todoStore_.Items();
+    vm.activeTab   = config_.lastActiveTab;
     vm.displayMode = ResolveEffectiveMode(windowState_);
     vm.speedUnit   = config_.speedUnit;
     vm.theme       = displayContext_.systemTheme;
@@ -330,8 +350,22 @@ void AppController::ToggleFlyout() {
     flyoutMenu_.ShowAnchored(widgetRect, BuildFlyoutViewModel());
 }
 
-void AppController::OnFlyoutAction(ui::FlyoutAction action) {
+void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
     switch (action) {
+        case ui::FlyoutAction::SelectTabNetwork:
+            if (config_.lastActiveTab != model::DashboardTab::Network) {
+                config_.lastActiveTab = model::DashboardTab::Network;
+                SaveConfigIfDirty();
+                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            }
+            break;
+        case ui::FlyoutAction::SelectTabTodo:
+            if (config_.lastActiveTab != model::DashboardTab::Todo) {
+                config_.lastActiveTab = model::DashboardTab::Todo;
+                SaveConfigIfDirty();
+                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            }
+            break;
         case ui::FlyoutAction::ModeDocked:
             OnCommand(IDM_MODE_DOCKED);
             flyoutMenu_.UpdateState(BuildFlyoutViewModel());
@@ -352,13 +386,36 @@ void AppController::OnFlyoutAction(ui::FlyoutAction action) {
             sessionStats_.Reset();
             flyoutMenu_.UpdateState(BuildFlyoutViewModel());
             break;
+        case ui::FlyoutAction::TodoToggleItem:
+            if (todoStore_.ToggleTask(itemId)) {
+                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            }
+            break;
+        case ui::FlyoutAction::TodoDeleteItem:
+            if (todoStore_.DeleteTask(itemId)) {
+                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            }
+            break;
+        case ui::FlyoutAction::TodoClearCompleted:
+            if (todoStore_.ClearCompleted() > 0) {
+                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            }
+            break;
         case ui::FlyoutAction::Exit:
             flyoutMenu_.Hide();
             RequestGracefulExit();
             break;
+        case ui::FlyoutAction::TodoStartAdd:
+        case ui::FlyoutAction::TodoAcceptInput:
         case ui::FlyoutAction::None:
         default:
             break;
+    }
+}
+
+void AppController::OnTodoAdded(const std::wstring& taskText) {
+    if (todoStore_.AddTask(taskText) != 0) {
+        flyoutMenu_.UpdateState(BuildFlyoutViewModel());
     }
 }
 
@@ -381,9 +438,7 @@ void AppController::OnTimerTick() {
         }
     }
 
-    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
-        InvalidateRect(windowState_.hwnd, nullptr, FALSE);
-    }
+    RenderWidget();
 
     if (flyoutMenu_.IsVisible()) {
         flyoutMenu_.UpdateState(BuildFlyoutViewModel());
@@ -485,9 +540,7 @@ void AppController::OnCommand(UINT commandId) {
 
     if (outcome.configChanged) {
         SaveConfigIfDirty();
-        if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
-            InvalidateRect(windowState_.hwnd, nullptr, FALSE);
-        }
+        RenderWidget();
     }
 }
 
@@ -511,9 +564,7 @@ void AppController::OnDpiChanged(int newDpi, const RECT* suggestedRect) {
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
-        InvalidateRect(windowState_.hwnd, nullptr, FALSE);
-    }
+    RenderWidget();
     if (flyoutMenu_.IsVisible()) {
         flyoutMenu_.UpdateState(BuildFlyoutViewModel());
     }
@@ -527,7 +578,7 @@ void AppController::OnDisplayOrThemeChanged() {
         if (config_.displayMode == model::DisplayMode::Docked) {
             taskbarDocker_.SyncPosition(windowState_, displayContext_);
         }
-        InvalidateRect(windowState_.hwnd, nullptr, FALSE);
+        RenderWidget();
     }
     if (flyoutMenu_.IsVisible()) {
         flyoutMenu_.UpdateState(BuildFlyoutViewModel());

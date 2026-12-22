@@ -33,7 +33,7 @@ Start-Process .\NetSpeedTaskbar.exe
 ### Docked in Taskbar *(Default)*
 - Parents the widget into `Shell_TrayWnd` via user-space `WS_CHILD` attachment (no DLL injection or explorer hooks).
 - Positions automatically immediately to the left of the system tray (`TrayNotifyWnd`) on horizontal taskbars (bottom or top), or immediately above the tray on vertical Windows 10 taskbars (left or right).
-- Uses colour-key transparency (`RGB(1, 1, 1)`) with greyscale anti-aliased `Segoe UI` typography so text blends cleanly over Windows 10/11 Mica and Acrylic taskbars without ClearType colour fringes.
+- Uses 32-bit premultiplied ARGB compositing (`UpdateLayeredWindow`) with `alpha = 1` across the entire taskbar widget box so text blends cleanly over Windows 10/11 Mica/Acrylic taskbars **and clicking anywhere inside the full container opens the dashboard**.
 - Automatically adapts to Light and Dark Windows taskbar themes and Per-Monitor V2 DPI changes.
 - **Automatic Fallback**: If `Shell_TrayWnd` is unavailable (for example, on a custom shell or restricted desktop), the widget automatically falls back to **Floating Window** mode.
 - **Explorer Restart Recovery**: If `explorer.exe` crashes or restarts, `NetSpeedTaskbar` stays running via a hidden top-level sentinel window and automatically recreates and re-docks the widget once the new taskbar is ready.
@@ -47,17 +47,22 @@ Start-Process .\NetSpeedTaskbar.exe
 
 ## 4. In-App Flyout Dashboard & Context Menu
 
-### In-App Flyout Dashboard *(Left-Click)*
-Left-click the widget (either Docked in the taskbar, or a quick click without dragging in Floating mode) — or choose **Open Dashboard Flyout** from the right-click menu — to open the native Windows 11-style flyout anchored cleanly above or below the widget:
+### In-App Tabbed Flyout Dashboard *(Left-Click Anywhere on Widget)*
+Left-click anywhere inside the taskbar widget container (or quick-click without dragging in Floating mode) — or choose **Open Dashboard Flyout** from the right-click menu — to open the native Windows 11-style flyout anchored cleanly above or below the widget.
 
-- **Header**: Application title and live session uptime (`HH:MM:SS`).
+The top **Tab Bar (`Network` | `To-Do`)** switches between two views, and **automatically saves your last active tab** so the next popup (and next app launch) opens straight to the tab you were using:
+
+#### Tab 1: **Network**
 - **Live Throughput Cards**: Side-by-side **Download (`↓`)** and **Upload (`↑`)** cards showing current speed, session peak, and cumulative transferred volume.
 - **Live 60-Second Graph**: Real-time auto-scaled polyline graph of recent Download (blue) and Upload (green) throughput.
-- **Quick Controls**:
-  - **Mode Segmented Toggle**: Switch instantly between **Docked** and **Floating**.
-  - **Unit Segmented Toggle**: Switch instantly between **B/s** (IEC) and **bps** (SI).
-  - **Reset Stats**: Clears session peaks, cumulative totals, uptime, and the 60-second graph.
-  - **Exit**: Closes `NetSpeedTaskbar` cleanly.
+- **Quick Controls**: Segmented toggles for **Docked / Floating** and **B/s / bps**, plus **Reset Stats** and **Exit**.
+
+#### Tab 2: **To-Do**
+- **`Add+` Button**: Opens a single-line text input supporting long texts (horizontally scrollable up to 1,024 characters) paired with a green **`✔`** accept button.
+- **Quick Save**: Press **`Enter`** or click **`✔`** to add the task at the **top** of the list (press `Esc` to cancel input without closing the dashboard).
+- **Checkbox List**: Click any checkbox or task row to toggle completion (checked tasks display a checkmark and strikethrough style); hover a row to reveal the **`×`** delete button; scroll long lists with the mouse wheel; use **Clear Done** to remove completed items.
+- **Automatic Persistence**: Tasks are saved automatically in `%LOCALAPPDATA%\NetSpeedTaskbar\todos.tsv`.
+
 - **Dismissal**: Click anywhere outside the flyout, click the widget again, or press `Esc`.
 
 ### Context Menu & Keyboard Controls *(Right-Click / `Shift+F10`)*
@@ -86,6 +91,7 @@ All preferences are stored as `REG_DWORD` values under **`HKCU\Software\NetSpeed
 | `FloatingPosX` | `REG_DWORD` | Signed 32-bit screen X | `100` | Last saved Floating X coordinate (supports negative multi-monitor coordinates). |
 | `FloatingPosY` | `REG_DWORD` | Signed 32-bit screen Y | `100` | Last saved Floating Y coordinate (supports negative multi-monitor coordinates). |
 | `RefreshIntervalMs` | `REG_DWORD` | `250` – `5000` (clamped) | `1000` | Telemetry polling interval in milliseconds. |
+| `LastActiveTab` | `REG_DWORD` | `0` = Network, `1` = To-Do | `0` | Default tab opened on next flyout popup. |
 
 > **Note**: NetSpeedTaskbar does **not** touch `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` or register itself on startup.
 
@@ -109,9 +115,10 @@ If you want `NetSpeedTaskbar.exe` to start automatically when you sign in, use e
 ### Clean Uninstall / Reset
 1. Right-click the widget and click **Exit** (or run `Stop-Process -Name NetSpeedTaskbar`).
 2. Delete `NetSpeedTaskbar.exe` (and `netspeed-ctl.exe` if present).
-3. Optionally remove the saved Registry key:
+3. Optionally remove saved settings and To-Do data:
    ```powershell
    Remove-Item -Path "HKCU:\Software\NetSpeedTaskbar" -Recurse -ErrorAction SilentlyContinue
+   Remove-Item -Path "$env:LOCALAPPDATA\NetSpeedTaskbar" -Recurse -ErrorAction SilentlyContinue
    ```
 
 ---

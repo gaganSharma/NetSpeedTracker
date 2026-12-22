@@ -2,10 +2,20 @@ param(
     [switch]$DebugBuild,
     [switch]$RunTests,
     [switch]$SkipGui,
-    [string]$OutDir = "build"
+    [string]$OutDir = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($OutDir)) {
+    $pkgFile = Join-Path (Split-Path -Parent $PSScriptRoot) "package.json"
+    if (Test-Path $pkgFile) {
+        $pkgVer = (Get-Content $pkgFile -Raw | ConvertFrom-Json).version
+        $OutDir = Join-Path "build" ("v" + $pkgVer)
+    } else {
+        $OutDir = "build"
+    }
+}
 
 $buildDir = $OutDir
 $objDir   = Join-Path $buildDir "obj"
@@ -25,6 +35,7 @@ $coreSources = @(
     "src/config/ConfigManager.cpp",
     "src/taskbar/TaskbarDocker.cpp",
     "src/telemetry/TelemetryEngine.cpp",
+    "src/todo/TodoStore.cpp",
     "src/ui/FlyoutMenu.cpp",
     "src/ui/WidgetRenderer.cpp"
 )
@@ -65,7 +76,7 @@ Write-Host "Built: $cliExe"
 if ($RunTests) {
     Write-Host "[4/4] Building and running unit tests..."
     $testExe = Join-Path $buildDir "netspeed_tests.exe"
-    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_flyout.cpp tests/test_config.cpp tests/test_app.cpp @cliCoreSources @coreSources -o $testExe @linkFlags @winLibs
+    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_flyout.cpp tests/test_todo.cpp tests/test_config.cpp tests/test_app.cpp @cliCoreSources @coreSources -o $testExe @linkFlags @winLibs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $testExe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

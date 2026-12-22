@@ -5,15 +5,18 @@
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 namespace netspeed::ui {
 
 namespace {
 
-constexpr int kBaseFlyoutWidth  = 288;
-constexpr int kBaseFlyoutHeight = 284;
-constexpr int kBaseAnchorGap    = 8;
+constexpr int   kBaseFlyoutWidth  = 304;
+constexpr int   kBaseFlyoutHeight = 336;
+constexpr int   kBaseAnchorGap    = 8;
+constexpr int   kBaseTodoRowH     = 36;
+constexpr int   kMaxTodoChars     = 1024;
+constexpr UINT  kMsgCommitTodo    = WM_APP + 10;
+constexpr UINT  kMsgCancelTodo    = WM_APP + 11;
 
 constexpr DWORD kDwmwaUseImmersiveDarkMode   = 20;
 constexpr DWORD kDwmwaWindowCornerPreference = 33;
@@ -43,11 +46,12 @@ std::wstring Utf8ToWide(const std::string& utf8) {
     return wide;
 }
 
-HFONT CreateUiFont(int pointSize, int dpi, int weight) {
+HFONT CreateUiFont(int pointSize, int dpi, int weight, BYTE strikeOut = FALSE) {
     const int effectiveDpi = (dpi > 0) ? dpi : constants::kBaseDpi;
     LOGFONTW  lf{};
     lf.lfHeight         = -((pointSize * effectiveDpi + 36) / 72);
     lf.lfWeight         = weight;
+    lf.lfStrikeOut      = strikeOut;
     lf.lfCharSet        = DEFAULT_CHARSET;
     lf.lfOutPrecision   = OUT_DEFAULT_PRECIS;
     lf.lfClipPrecision  = CLIP_DEFAULT_PRECIS;
@@ -57,13 +61,13 @@ HFONT CreateUiFont(int pointSize, int dpi, int weight) {
     return CreateFontIndirectW(&lf);
 }
 
-void DrawRoundedPanel(HDC      dc,
+void DrawRoundedPanel(HDC         dc,
                       const RECT& r,
-                      int      radius,
-                      COLORREF fillColor,
-                      COLORREF borderColor) {
-    HBRUSH brush    = CreateSolidBrush(fillColor);
-    HPEN   pen      = CreatePen(PS_SOLID, 1, borderColor);
+                      int         radius,
+                      COLORREF    fillColor,
+                      COLORREF    borderColor) {
+    HBRUSH  brush    = CreateSolidBrush(fillColor);
+    HPEN    pen      = CreatePen(PS_SOLID, 1, borderColor);
     HGDIOBJ oldBrush = SelectObject(dc, brush);
     HGDIOBJ oldPen   = SelectObject(dc, pen);
 
@@ -87,18 +91,18 @@ void DrawSparklineSeries(HDC                        dc,
         return;
     }
 
-    const size_t count = samples.size();
+    const size_t       count = samples.size();
     std::vector<POINT> pts;
     pts.reserve(count);
 
     for (size_t i = 0; i < count; ++i) {
-        const double val   = (std::isfinite(samples[i]) && samples[i] > 0.0) ? samples[i] : 0.0;
-        const double norm  = std::clamp(val / maxScale, 0.0, 1.0);
-        const int    px    = plotRect.left +
-                             static_cast<int>((static_cast<double>(i) / static_cast<double>(count - 1)) *
-                                              static_cast<double>(plotW - 1));
-        const int    py    = plotRect.bottom - 1 -
-                             static_cast<int>(std::lround(norm * static_cast<double>(plotH - 2)));
+        const double val  = (std::isfinite(samples[i]) && samples[i] > 0.0) ? samples[i] : 0.0;
+        const double norm = std::clamp(val / maxScale, 0.0, 1.0);
+        const int    px   = plotRect.left +
+                            static_cast<int>((static_cast<double>(i) / static_cast<double>(count - 1)) *
+                                             static_cast<double>(plotW - 1));
+        const int    py   = plotRect.bottom - 1 -
+                            static_cast<int>(std::lround(norm * static_cast<double>(plotH - 2)));
         pts.push_back(POINT{px, py});
     }
 
@@ -115,8 +119,11 @@ FlyoutMenu::~FlyoutMenu() {
     Shutdown();
 }
 
-bool FlyoutMenu::Initialize(HINSTANCE instance, ActionCallback onAction) {
-    onAction_ = std::move(onAction);
+bool FlyoutMenu::Initialize(HINSTANCE       instance,
+                            ActionCallback  onAction,
+                            TodoAddCallback onTodoAdd) {
+    onAction_  = std::move(onAction);
+    onTodoAdd_ = std::move(onTodoAdd);
 
     WNDCLASSEXW wc{};
     wc.cbSize        = sizeof(WNDCLASSEXW);
@@ -134,7 +141,7 @@ bool FlyoutMenu::Initialize(HINSTANCE instance, ActionCallback onAction) {
     hwnd_                 = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                                             constants::kFlyoutWindowClassName,
                                             L"NetSpeedTaskbar Flyout",
-                                            WS_POPUP,
+                                            WS_POPUP | WS_CLIPCHILDREN,
                                             0,
                                             0,
                                             size.width,
@@ -143,15 +150,47 @@ bool FlyoutMenu::Initialize(HINSTANCE instance, ActionCallback onAction) {
                                             nullptr,
                                             instance,
                                             this);
-    return hwnd_ != nullptr;
+    if (hwnd_ == nullptr) {
+        return false;
+    }
+
+    // Native single-line EDIT control with ES_AUTOHSCROLL for smoothly editing long task text.
+    editHwnd_ = CreateWindowExW(0,
+                                L"EDIT",
+                                L"",
+                                WS_CHILD | ES_LEFT | ES_AUTOHSCROLL,
+                                0,
+                                0,
+                                100,
+                                22,
+                                hwnd_,
+                                nullptr,
+                                instance,
+                                nullptr);
+    if (editHwnd_ != nullptr) {
+        SendMessageW(editHwnd_, EM_SETLIMITTEXT, static_cast<WPARAM>(kMaxTodoChars), 0);
+        SetWindowLongPtrW(editHwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+        origEditProc_ = reinterpret_cast<WNDPROC>(
+            SetWindowLongPtrW(editHwnd_,
+                              GWLP_WNDPROC,
+                              reinterpret_cast<LONG_PTR>(&FlyoutMenu::EditSubclassProc)));
+    }
+
+    return true;
 }
 
 void FlyoutMenu::Shutdown() noexcept {
     visible_ = false;
+    if (editHwnd_ != nullptr && IsWindow(editHwnd_) && origEditProc_ != nullptr) {
+        SetWindowLongPtrW(editHwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(origEditProc_));
+        origEditProc_ = nullptr;
+    }
+    editHwnd_ = nullptr;
     if (hwnd_ != nullptr && IsWindow(hwnd_)) {
         DestroyWindow(hwnd_);
     }
     hwnd_ = nullptr;
+    DestroyInputBrush();
     DestroyFonts();
 }
 
@@ -160,15 +199,18 @@ bool FlyoutMenu::ShowAnchored(const RECT& widgetScreenRect, const FlyoutViewMode
         return false;
     }
 
-    viewModel_         = viewModel;
-    viewModel_.hovered = FlyoutAction::None;
+    viewModel_            = viewModel;
+    viewModel_.hovered    = {};
+    viewModel_.addingTodo = false;
+    viewModel_.todoScroll = 0;
 
     const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
     const FlyoutSize size = ComputeScaledSize(dpi);
-    layout_               = ComputeLayout(size.width, size.height, dpi);
+    layout_               = ComputeLayout(size.width, size.height, dpi, viewModel_.addingTodo);
 
     EnsureFonts(dpi);
     ApplyDwmAppearance(viewModel_.theme);
+    SyncEditControlVisibility();
 
     RECT     workArea{0, 0, 1920, 1040};
     POINT    anchorRef{(widgetScreenRect.left + widgetScreenRect.right) / 2,
@@ -184,13 +226,7 @@ bool FlyoutMenu::ShowAnchored(const RECT& widgetScreenRect, const FlyoutViewMode
 
     const POINT pos = ComputeAnchorPosition(widgetScreenRect, workArea, size.width, size.height, dpi);
 
-    SetWindowPos(hwnd_,
-                 HWND_TOPMOST,
-                 pos.x,
-                 pos.y,
-                 size.width,
-                 size.height,
-                 SWP_SHOWWINDOW);
+    SetWindowPos(hwnd_, HWND_TOPMOST, pos.x, pos.y, size.width, size.height, SWP_SHOWWINDOW);
     SetForegroundWindow(hwnd_);
     visible_ = true;
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -201,25 +237,39 @@ void FlyoutMenu::Hide() noexcept {
     if (visible_) {
         lastHideTickMs_ = GetTickCount64();
     }
-    visible_           = false;
-    trackingMouse_     = false;
-    viewModel_.hovered = FlyoutAction::None;
+    visible_              = false;
+    trackingMouse_        = false;
+    viewModel_.addingTodo = false;
+    viewModel_.hovered    = {};
+    if (editHwnd_ != nullptr && IsWindow(editHwnd_)) {
+        ShowWindow(editHwnd_, SW_HIDE);
+        SetWindowTextW(editHwnd_, L"");
+    }
     if (hwnd_ != nullptr && IsWindow(hwnd_)) {
         ShowWindow(hwnd_, SW_HIDE);
     }
 }
 
 void FlyoutMenu::UpdateState(const FlyoutViewModel& viewModel) {
-    const FlyoutAction prevHover = viewModel_.hovered;
-    const auto         prevTheme = viewModel_.theme;
-    const int          prevDpi   = viewModel_.dpiScale;
+    const FlyoutHitResult prevHover  = viewModel_.hovered;
+    const auto            prevTheme  = viewModel_.theme;
+    const int             prevDpi    = viewModel_.dpiScale;
+    const bool            prevAdding = viewModel_.addingTodo;
+    const int             prevScroll = viewModel_.todoScroll;
+    const auto            prevTab    = viewModel_.activeTab;
 
-    viewModel_         = viewModel;
-    viewModel_.hovered = prevHover;
+    viewModel_            = viewModel;
+    viewModel_.hovered    = prevHover;
+    viewModel_.addingTodo = (viewModel_.activeTab == model::DashboardTab::Todo) ? prevAdding : false;
+    viewModel_.todoScroll = (viewModel_.activeTab == prevTab) ? prevScroll : 0;
 
     if (!visible_ || hwnd_ == nullptr || !IsWindow(hwnd_)) {
         return;
     }
+
+    const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+    const FlyoutSize size = ComputeScaledSize(dpi);
+    layout_               = ComputeLayout(size.width, size.height, dpi, viewModel_.addingTodo);
 
     if (viewModel_.theme != prevTheme) {
         ApplyDwmAppearance(viewModel_.theme);
@@ -228,6 +278,7 @@ void FlyoutMenu::UpdateState(const FlyoutViewModel& viewModel) {
         EnsureFonts(viewModel_.dpiScale);
     }
 
+    SyncEditControlVisibility();
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -256,9 +307,7 @@ POINT FlyoutMenu::ComputeAnchorPosition(const RECT& widgetScreenRect,
                                         int         flyoutWidth,
                                         int         flyoutHeight,
                                         int         dpi) noexcept {
-    const int gap = ScaleByDpi(kBaseAnchorGap, dpi);
-
-    // Horizontally center over the widget, then clamp cleanly inside monitor work area.
+    const int gap           = ScaleByDpi(kBaseAnchorGap, dpi);
     const int widgetCenterX = (widgetScreenRect.left + widgetScreenRect.right) / 2;
     int       x             = widgetCenterX - (flyoutWidth / 2);
 
@@ -278,7 +327,7 @@ POINT FlyoutMenu::ComputeAnchorPosition(const RECT& widgetScreenRect,
     return POINT{x, y};
 }
 
-FlyoutLayout FlyoutMenu::ComputeLayout(int width, int height, int dpi) noexcept {
+FlyoutLayout FlyoutMenu::ComputeLayout(int width, int height, int dpi, bool addingTodo) noexcept {
     FlyoutLayout layout{};
     if (width <= 0 || height <= 0) {
         return layout;
@@ -286,78 +335,215 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int width, int height, int dpi) noexcept 
 
     const int pad   = ScaleByDpi(12, dpi);
     const int gap   = ScaleByDpi(8, dpi);
-    const int inner = std::max(width - 2 * pad, 40);
+    const int inner = std::max(width - 2 * pad, 60);
 
     // 1. Header bar
-    const int headerH = ScaleByDpi(24, dpi);
+    const int headerH = ScaleByDpi(22, dpi);
     int       y       = pad;
     layout.headerRect = {pad, y, width - pad, y + headerH};
-    y += headerH + gap;
+    y += headerH + ScaleByDpi(6, dpi);
 
-    // 2. Two metric cards side by side (Download | Upload)
-    const int cardW     = (inner - gap) / 2;
-    const int cardH     = ScaleByDpi(68, dpi);
-    layout.downloadCard = {pad, y, pad + cardW, y + cardH};
-    layout.uploadCard   = {pad + cardW + gap, y, width - pad, y + cardH};
-    y += cardH + gap;
+    // 2. Top Tab Bar: [ Network | To-Do ]
+    const int tabH       = ScaleByDpi(28, dpi);
+    const int tabHalf    = (inner - 4) / 2;
+    layout.tabNetworkBtn = {pad, y, pad + tabHalf, y + tabH};
+    layout.tabTodoBtn    = {pad + tabHalf + 4, y, width - pad, y + tabH};
+    y += tabH + gap;
 
-    // 3. 60-second sparkline graph card
-    const int graphH = ScaleByDpi(64, dpi);
-    layout.graphCard = {pad, y, width - pad, y + graphH};
-    const int plotPadX = ScaleByDpi(8, dpi);
-    const int plotPadT = ScaleByDpi(18, dpi);
-    const int plotPadB = ScaleByDpi(6, dpi);
-    layout.graphPlotRect = {layout.graphCard.left + plotPadX,
-                            layout.graphCard.top + plotPadT,
-                            layout.graphCard.right - plotPadX,
-                            layout.graphCard.bottom - plotPadB};
-    y += graphH + gap;
+    const int contentTop = y;
+    const int footerH    = ScaleByDpi(28, dpi);
+    const int footerTop  = std::max(contentTop + ScaleByDpi(40, dpi), height - pad - footerH);
+    const int exitW      = ScaleByDpi(74, dpi);
+    layout.exitBtn       = {width - pad - exitW, footerTop, width - pad, footerTop + footerH};
 
-    // 4. Segmented quick-toggle row: [Docked | Floating]   [B/s | bps]
-    const int btnH     = ScaleByDpi(28, dpi);
-    const int groupGap = ScaleByDpi(8, dpi);
-    const int groupW   = (inner - groupGap) / 2;
-    const int halfGrp  = (groupW - 2) / 2;
+    // --- Network Tab Layout ---
+    {
+        int ny = contentTop;
+        const int cardW     = (inner - gap) / 2;
+        const int cardH     = ScaleByDpi(68, dpi);
+        layout.downloadCard = {pad, ny, pad + cardW, ny + cardH};
+        layout.uploadCard   = {pad + cardW + gap, ny, width - pad, ny + cardH};
+        ny += cardH + gap;
 
-    layout.modeDockedBtn   = {pad, y, pad + halfGrp, y + btnH};
-    layout.modeFloatingBtn = {pad + halfGrp + 2, y, pad + groupW, y + btnH};
+        const int graphH     = ScaleByDpi(66, dpi);
+        layout.graphCard     = {pad, ny, width - pad, ny + graphH};
+        const int plotPadX   = ScaleByDpi(8, dpi);
+        const int plotPadT   = ScaleByDpi(18, dpi);
+        const int plotPadB   = ScaleByDpi(6, dpi);
+        layout.graphPlotRect = {layout.graphCard.left + plotPadX,
+                                layout.graphCard.top + plotPadT,
+                                layout.graphCard.right - plotPadX,
+                                layout.graphCard.bottom - plotPadB};
+        ny += graphH + gap;
 
-    const int rightGroupX = pad + groupW + groupGap;
-    const int rightGroupW = (width - pad) - rightGroupX;
-    const int rightHalf   = (rightGroupW - 2) / 2;
-    layout.unitBytesBtn   = {rightGroupX, y, rightGroupX + rightHalf, y + btnH};
-    layout.unitBitsBtn    = {rightGroupX + rightHalf + 2, y, width - pad, y + btnH};
-    y += btnH + gap;
+        const int btnH         = ScaleByDpi(28, dpi);
+        const int groupGap     = ScaleByDpi(8, dpi);
+        const int groupW       = (inner - groupGap) / 2;
+        const int halfGrp      = (groupW - 2) / 2;
+        layout.modeDockedBtn   = {pad, ny, pad + halfGrp, ny + btnH};
+        layout.modeFloatingBtn = {pad + halfGrp + 2, ny, pad + groupW, ny + btnH};
 
-    // 5. Footer action row: [Reset Stats]   [Exit]
-    const int footerH = std::max(ScaleByDpi(28, dpi), std::min(height - y - pad, ScaleByDpi(32, dpi)));
-    const int exitW   = ScaleByDpi(76, dpi);
-    layout.resetBtn   = {pad, y, width - pad - exitW - gap, y + footerH};
-    layout.exitBtn    = {width - pad - exitW, y, width - pad, y + footerH};
+        const int rightGroupX = pad + groupW + groupGap;
+        const int rightGroupW = (width - pad) - rightGroupX;
+        const int rightHalf   = (rightGroupW - 2) / 2;
+        layout.unitBytesBtn   = {rightGroupX, ny, rightGroupX + rightHalf, ny + btnH};
+        layout.unitBitsBtn    = {rightGroupX + rightHalf + 2, ny, width - pad, ny + btnH};
+
+        layout.resetBtn = {pad, footerTop, width - pad - exitW - gap, footerTop + footerH};
+    }
+
+    // --- To-Do Tab Layout ---
+    {
+        int ty = contentTop;
+
+        // Toolbar row: task count on left, "Add+" button on right
+        const int toolbarH    = ScaleByDpi(28, dpi);
+        const int addBtnW     = ScaleByDpi(64, dpi);
+        layout.todoHeaderRect = {pad, ty, width - pad - addBtnW - gap, ty + toolbarH};
+        layout.todoAddBtn     = {width - pad - addBtnW, ty, width - pad, ty + toolbarH};
+        ty += toolbarH + gap;
+
+        // Expandable single-line long-text input row + checkmark accept button
+        if (addingTodo) {
+            const int inputH    = ScaleByDpi(30, dpi);
+            const int acceptW   = ScaleByDpi(34, dpi);
+            layout.todoInputBox = {pad, ty, width - pad - acceptW - ScaleByDpi(6, dpi), ty + inputH};
+            const int editPadX  = ScaleByDpi(6, dpi);
+            const int editPadY  = ScaleByDpi(5, dpi);
+            layout.todoEditRect = {layout.todoInputBox.left + editPadX,
+                                   layout.todoInputBox.top + editPadY,
+                                   layout.todoInputBox.right - editPadX,
+                                   layout.todoInputBox.bottom - editPadY};
+            layout.todoAcceptBtn = {width - pad - acceptW, ty, width - pad, ty + inputH};
+            ty += inputH + gap;
+        }
+
+        // Scrollable checkbox list fills remaining vertical space down to footer
+        const int listBottom = std::max(ty + ScaleByDpi(36, dpi), footerTop - gap);
+        layout.todoListRect  = {pad, ty, width - pad, listBottom};
+        layout.todoClearBtn  = {pad, footerTop, width - pad - exitW - gap, footerTop + footerH};
+    }
 
     return layout;
 }
 
-FlyoutAction FlyoutMenu::HitTest(int x, int y, const FlyoutLayout& layout) noexcept {
-    if (PointInRect(x, y, layout.modeDockedBtn)) {
-        return FlyoutAction::ModeDocked;
+std::vector<TodoRowRects> FlyoutMenu::ComputeTodoRows(const RECT&                        listRect,
+                                                      const std::vector<todo::TodoItem>& items,
+                                                      int                                scrollOffset,
+                                                      int                                dpi) {
+    std::vector<TodoRowRects> rows;
+    const int                 listH = listRect.bottom - listRect.top;
+    if (items.empty() || listH <= 0) {
+        return rows;
     }
-    if (PointInRect(x, y, layout.modeFloatingBtn)) {
-        return FlyoutAction::ModeFloating;
+
+    const int padX      = ScaleByDpi(8, dpi);
+    const int padY      = ScaleByDpi(4, dpi);
+    const int rowH      = ScaleByDpi(kBaseTodoRowH, dpi);
+    const int checkSize = ScaleByDpi(16, dpi);
+    const int delSize   = ScaleByDpi(20, dpi);
+    const int scrollW   = ScaleByDpi(6, dpi);
+
+    const int maxScroll =
+        std::max(0, static_cast<int>(items.size()) * rowH - std::max(1, listH - 2 * padY));
+    const int clampedScroll = std::clamp(scrollOffset, 0, maxScroll);
+
+    int y = listRect.top + padY - clampedScroll;
+    for (const auto& item : items) {
+        const int rowTop    = y;
+        const int rowBottom = y + rowH;
+        y += rowH;
+
+        if (rowBottom <= listRect.top + 2 || rowTop >= listRect.bottom - 2) {
+            continue;
+        }
+
+        TodoRowRects r{};
+        r.itemId  = item.id;
+        r.rowRect = {listRect.left + 2,
+                     std::max<int>(rowTop, listRect.top + 2),
+                     listRect.right - scrollW,
+                     std::min<int>(rowBottom, listRect.bottom - 2)};
+
+        const int cy = (rowTop + rowBottom) / 2;
+        r.checkRect  = {listRect.left + padX,
+                        cy - checkSize / 2,
+                        listRect.left + padX + checkSize,
+                        cy - checkSize / 2 + checkSize};
+
+        r.deleteBtn = {listRect.right - scrollW - padX - delSize,
+                       cy - delSize / 2,
+                       listRect.right - scrollW - padX,
+                       cy - delSize / 2 + delSize};
+
+        r.textRect = {r.checkRect.right + ScaleByDpi(8, dpi),
+                      rowTop + ScaleByDpi(2, dpi),
+                      r.deleteBtn.left - ScaleByDpi(4, dpi),
+                      rowBottom - ScaleByDpi(2, dpi)};
+
+        rows.push_back(r);
     }
-    if (PointInRect(x, y, layout.unitBytesBtn)) {
-        return FlyoutAction::UnitBytes;
+
+    return rows;
+}
+
+FlyoutHitResult FlyoutMenu::HitTest(int                              x,
+                                    int                              y,
+                                    model::DashboardTab              activeTab,
+                                    bool                             addingTodo,
+                                    const FlyoutLayout&              layout,
+                                    const std::vector<TodoRowRects>& todoRows) noexcept {
+    if (PointInRect(x, y, layout.tabNetworkBtn)) {
+        return {FlyoutAction::SelectTabNetwork, 0};
     }
-    if (PointInRect(x, y, layout.unitBitsBtn)) {
-        return FlyoutAction::UnitBits;
-    }
-    if (PointInRect(x, y, layout.resetBtn)) {
-        return FlyoutAction::ResetStats;
+    if (PointInRect(x, y, layout.tabTodoBtn)) {
+        return {FlyoutAction::SelectTabTodo, 0};
     }
     if (PointInRect(x, y, layout.exitBtn)) {
-        return FlyoutAction::Exit;
+        return {FlyoutAction::Exit, 0};
     }
-    return FlyoutAction::None;
+
+    if (activeTab == model::DashboardTab::Network) {
+        if (PointInRect(x, y, layout.modeDockedBtn)) {
+            return {FlyoutAction::ModeDocked, 0};
+        }
+        if (PointInRect(x, y, layout.modeFloatingBtn)) {
+            return {FlyoutAction::ModeFloating, 0};
+        }
+        if (PointInRect(x, y, layout.unitBytesBtn)) {
+            return {FlyoutAction::UnitBytes, 0};
+        }
+        if (PointInRect(x, y, layout.unitBitsBtn)) {
+            return {FlyoutAction::UnitBits, 0};
+        }
+        if (PointInRect(x, y, layout.resetBtn)) {
+            return {FlyoutAction::ResetStats, 0};
+        }
+        return {};
+    }
+
+    // To-Do tab hit targets
+    if (PointInRect(x, y, layout.todoAddBtn)) {
+        return {FlyoutAction::TodoStartAdd, 0};
+    }
+    if (addingTodo && PointInRect(x, y, layout.todoAcceptBtn)) {
+        return {FlyoutAction::TodoAcceptInput, 0};
+    }
+    if (PointInRect(x, y, layout.todoClearBtn)) {
+        return {FlyoutAction::TodoClearCompleted, 0};
+    }
+    if (PointInRect(x, y, layout.todoListRect)) {
+        for (const auto& row : todoRows) {
+            if (PointInRect(x, y, row.deleteBtn)) {
+                return {FlyoutAction::TodoDeleteItem, row.itemId};
+            }
+            if (PointInRect(x, y, row.rowRect)) {
+                return {FlyoutAction::TodoToggleItem, row.itemId};
+            }
+        }
+    }
+
+    return {};
 }
 
 FlyoutPalette FlyoutMenu::GetPaletteForTheme(model::SystemTheme theme) noexcept {
@@ -375,8 +561,11 @@ FlyoutPalette FlyoutMenu::GetPaletteForTheme(model::SystemTheme theme) noexcept 
         p.buttonHover    = RGB(220, 220, 220);
         p.buttonActive   = RGB(0, 103, 192);
         p.buttonActiveTx = RGB(255, 255, 255);
+        p.acceptBg       = RGB(16, 124, 65);
+        p.acceptHover    = RGB(20, 148, 78);
         p.dangerHover    = RGB(196, 43, 28);
         p.gridLine       = RGB(230, 230, 230);
+        p.inputBg        = RGB(255, 255, 255);
     }
     return p;
 }
@@ -406,7 +595,7 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
     HGDIOBJ oldBmp = SelectObject(memDc, memBmp);
 
     const FlyoutPalette pal    = GetPaletteForTheme(viewModel.theme);
-    const FlyoutLayout  layout = ComputeLayout(width, height, dpi);
+    const FlyoutLayout  layout = ComputeLayout(width, height, dpi, viewModel.addingTodo);
     const int           radius = ScaleByDpi(8, dpi);
     const int           btnRad = ScaleByDpi(6, dpi);
 
@@ -423,10 +612,23 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
     SetBkMode(memDc, TRANSPARENT);
     HGDIOBJ oldFont = SelectObject(memDc, titleFont_);
 
-    const cli::DashboardStats emptyStats{};
-    const cli::DashboardStats& stats = (viewModel.stats != nullptr) ? *viewModel.stats : emptyStats;
+    const cli::DashboardStats         emptyStats{};
+    const cli::DashboardStats&        stats = (viewModel.stats != nullptr) ? *viewModel.stats : emptyStats;
+    const std::vector<todo::TodoItem> emptyTodos{};
+    const std::vector<todo::TodoItem>& todos =
+        (viewModel.todos != nullptr) ? *viewModel.todos : emptyTodos;
 
-    // 1. Header: title on left, uptime + mode on right
+    size_t pendingCount   = 0;
+    size_t completedCount = 0;
+    for (const auto& item : todos) {
+        if (item.completed) {
+            ++completedCount;
+        } else {
+            ++pendingCount;
+        }
+    }
+
+    // 1. Header: title on left, uptime on right
     {
         RECT leftRect = layout.headerRect;
         SetTextColor(memDc, pal.textPrimary);
@@ -448,74 +650,125 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                   DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
 
-    // Helper for drawing Download / Upload cards
-    auto drawMetricCard = [&](const RECT&         cardRect,
-                              const std::wstring& title,
-                              COLORREF            accent,
-                              double              currBps,
-                              double              peakBps,
-                              uint64_t            totalBytes) {
-        DrawRoundedPanel(memDc, cardRect, radius, pal.cardBackground, pal.cardBorder);
+    // Helper for drawing interactive buttons
+    auto drawButton = [&](const RECT&         r,
+                          const std::wstring& text,
+                          bool                isActive,
+                          bool                isHovered,
+                          bool                isDanger,
+                          bool                isAccept = false) {
+        COLORREF fill = pal.buttonBg;
+        COLORREF tx   = pal.textPrimary;
+        if (isAccept) {
+            fill = isHovered ? pal.acceptHover : pal.acceptBg;
+            tx   = RGB(255, 255, 255);
+        } else if (isActive) {
+            fill = pal.buttonActive;
+            tx   = pal.buttonActiveTx;
+        } else if (isHovered) {
+            fill = isDanger ? pal.dangerHover : pal.buttonHover;
+            tx   = isDanger ? RGB(255, 255, 255) : pal.textPrimary;
+        }
 
-        const int insetX = ScaleByDpi(10, dpi);
-        const int insetY = ScaleByDpi(6, dpi);
-        const int row1H  = ScaleByDpi(16, dpi);
-        const int row2H  = ScaleByDpi(24, dpi);
-
-        RECT rTitle{cardRect.left + insetX,
-                    cardRect.top + insetY,
-                    cardRect.right - insetX,
-                    cardRect.top + insetY + row1H};
-        SelectObject(memDc, smallFont_);
-        SetTextColor(memDc, accent);
+        DrawRoundedPanel(memDc, r, btnRad, fill, (isActive || isAccept) ? fill : pal.cardBorder);
+        SelectObject(memDc, labelFont_);
+        SetTextColor(memDc, tx);
+        RECT textRect = r;
         DrawTextW(memDc,
-                  title.c_str(),
-                  static_cast<int>(title.size()),
-                  &rTitle,
-                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-
-        const std::wstring currStr =
-            telemetry::TelemetryEngine::FormatSpeed(currBps, viewModel.speedUnit);
-        RECT rVal{cardRect.left + insetX, rTitle.bottom, cardRect.right - insetX, rTitle.bottom + row2H};
-        SelectObject(memDc, valueFont_);
-        SetTextColor(memDc, pal.textPrimary);
-        DrawTextW(memDc,
-                  currStr.c_str(),
-                  static_cast<int>(currStr.size()),
-                  &rVal,
-                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-
-        const std::wstring peakStr =
-            telemetry::TelemetryEngine::FormatSpeed(peakBps, viewModel.speedUnit);
-        const std::wstring totStr = Utf8ToWide(cli::DashboardStats::FormatByteTotal(totalBytes));
-        const std::wstring subStr = L"Pk " + peakStr + L" \x00B7 " + totStr;
-
-        RECT rSub{cardRect.left + insetX, rVal.bottom, cardRect.right - insetX, cardRect.bottom - insetY};
-        SelectObject(memDc, smallFont_);
-        SetTextColor(memDc, pal.textSecondary);
-        DrawTextW(memDc,
-                  subStr.c_str(),
-                  static_cast<int>(subStr.size()),
-                  &rSub,
-                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                  text.c_str(),
+                  static_cast<int>(text.size()),
+                  &textRect,
+                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     };
 
-    drawMetricCard(layout.downloadCard,
-                   L"\x2193 DOWNLOAD",
-                   pal.downloadAccent,
-                   stats.LatestDownloadBps(),
-                   stats.PeakDownloadBps(),
-                   stats.TotalDownloadedBytes());
+    // 2. Top Tab Bar: [ Network | To-Do ]
+    const std::wstring todoTabLabel =
+        (pendingCount > 0) ? (L"To-Do (" + std::to_wstring(pendingCount) + L")") : L"To-Do";
+    drawButton(layout.tabNetworkBtn,
+               L"Network",
+               viewModel.activeTab == model::DashboardTab::Network,
+               viewModel.hovered.action == FlyoutAction::SelectTabNetwork,
+               false);
+    drawButton(layout.tabTodoBtn,
+               todoTabLabel,
+               viewModel.activeTab == model::DashboardTab::Todo,
+               viewModel.hovered.action == FlyoutAction::SelectTabTodo,
+               false);
 
-    drawMetricCard(layout.uploadCard,
-                   L"\x2191 UPLOAD",
-                   pal.uploadAccent,
-                   stats.LatestUploadBps(),
-                   stats.PeakUploadBps(),
-                   stats.TotalUploadedBytes());
+    if (viewModel.activeTab == model::DashboardTab::Network) {
+        // --- Network Tab Content ---
+        auto drawMetricCard = [&](const RECT&         cardRect,
+                                  const std::wstring& title,
+                                  COLORREF            accent,
+                                  double              currBps,
+                                  double              peakBps,
+                                  uint64_t            totalBytes) {
+            DrawRoundedPanel(memDc, cardRect, radius, pal.cardBackground, pal.cardBorder);
 
-    // 3. 60-second sparkline graph card
-    {
+            const int insetX = ScaleByDpi(10, dpi);
+            const int insetY = ScaleByDpi(6, dpi);
+            const int row1H  = ScaleByDpi(16, dpi);
+            const int row2H  = ScaleByDpi(24, dpi);
+
+            RECT rTitle{cardRect.left + insetX,
+                        cardRect.top + insetY,
+                        cardRect.right - insetX,
+                        cardRect.top + insetY + row1H};
+            SelectObject(memDc, smallFont_);
+            SetTextColor(memDc, accent);
+            DrawTextW(memDc,
+                      title.c_str(),
+                      static_cast<int>(title.size()),
+                      &rTitle,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+            const std::wstring currStr =
+                telemetry::TelemetryEngine::FormatSpeed(currBps, viewModel.speedUnit);
+            RECT rVal{cardRect.left + insetX,
+                      rTitle.bottom,
+                      cardRect.right - insetX,
+                      rTitle.bottom + row2H};
+            SelectObject(memDc, valueFont_);
+            SetTextColor(memDc, pal.textPrimary);
+            DrawTextW(memDc,
+                      currStr.c_str(),
+                      static_cast<int>(currStr.size()),
+                      &rVal,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+            const std::wstring peakStr =
+                telemetry::TelemetryEngine::FormatSpeed(peakBps, viewModel.speedUnit);
+            const std::wstring totStr = Utf8ToWide(cli::DashboardStats::FormatByteTotal(totalBytes));
+            const std::wstring subStr = L"Pk " + peakStr + L" \x00B7 " + totStr;
+
+            RECT rSub{cardRect.left + insetX,
+                      rVal.bottom,
+                      cardRect.right - insetX,
+                      cardRect.bottom - insetY};
+            SelectObject(memDc, smallFont_);
+            SetTextColor(memDc, pal.textSecondary);
+            DrawTextW(memDc,
+                      subStr.c_str(),
+                      static_cast<int>(subStr.size()),
+                      &rSub,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        };
+
+        drawMetricCard(layout.downloadCard,
+                       L"\x2193 DOWNLOAD",
+                       pal.downloadAccent,
+                       stats.LatestDownloadBps(),
+                       stats.PeakDownloadBps(),
+                       stats.TotalDownloadedBytes());
+
+        drawMetricCard(layout.uploadCard,
+                       L"\x2191 UPLOAD",
+                       pal.uploadAccent,
+                       stats.LatestUploadBps(),
+                       stats.PeakUploadBps(),
+                       stats.TotalUploadedBytes());
+
+        // 60-second sparkline graph card
         DrawRoundedPanel(memDc, layout.graphCard, radius, pal.cardBackground, pal.cardBorder);
 
         const int insetX = ScaleByDpi(8, dpi);
@@ -556,7 +809,6 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                   &rLbl,
                   DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-        // Midline & baseline grid
         HPEN    gridPen = CreatePen(PS_SOLID, 1, pal.gridLine);
         HGDIOBJ oldPen  = SelectObject(memDc, gridPen);
         const int midY  = (layout.graphPlotRect.top + layout.graphPlotRect.bottom) / 2;
@@ -570,64 +822,188 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
         const int lineW = std::max(ScaleByDpi(2, dpi), 1);
         DrawSparklineSeries(memDc, layout.graphPlotRect, upHist, maxScale, pal.uploadAccent, 1);
         DrawSparklineSeries(memDc, layout.graphPlotRect, downHist, maxScale, pal.downloadAccent, lineW);
-    }
 
-    // Helper for drawing interactive buttons
-    auto drawButton = [&](const RECT&         r,
-                          const std::wstring& text,
-                          bool                isActive,
-                          bool                isHovered,
-                          bool                isDanger) {
-        COLORREF fill = pal.buttonBg;
-        COLORREF tx   = pal.textPrimary;
-        if (isActive) {
-            fill = pal.buttonActive;
-            tx   = pal.buttonActiveTx;
-        } else if (isHovered) {
-            fill = isDanger ? pal.dangerHover : pal.buttonHover;
-            tx   = isDanger ? RGB(255, 255, 255) : pal.textPrimary;
+        drawButton(layout.modeDockedBtn,
+                   L"Docked",
+                   viewModel.displayMode == model::DisplayMode::Docked,
+                   viewModel.hovered.action == FlyoutAction::ModeDocked,
+                   false);
+        drawButton(layout.modeFloatingBtn,
+                   L"Floating",
+                   viewModel.displayMode == model::DisplayMode::Floating,
+                   viewModel.hovered.action == FlyoutAction::ModeFloating,
+                   false);
+        drawButton(layout.unitBytesBtn,
+                   L"B/s",
+                   viewModel.speedUnit == model::SpeedUnit::BytesPerSec,
+                   viewModel.hovered.action == FlyoutAction::UnitBytes,
+                   false);
+        drawButton(layout.unitBitsBtn,
+                   L"bps",
+                   viewModel.speedUnit == model::SpeedUnit::BitsPerSec,
+                   viewModel.hovered.action == FlyoutAction::UnitBits,
+                   false);
+        drawButton(layout.resetBtn,
+                   L"Reset Stats",
+                   false,
+                   viewModel.hovered.action == FlyoutAction::ResetStats,
+                   false);
+    } else {
+        // --- To-Do Tab Content ---
+        const std::wstring summary =
+            todos.empty()
+                ? L"Tasks (0)"
+                : (std::to_wstring(pendingCount) + L" open \x00B7 " +
+                   std::to_wstring(completedCount) + L" done");
+        SelectObject(memDc, labelFont_);
+        SetTextColor(memDc, pal.textSecondary);
+        RECT hdrRect = layout.todoHeaderRect;
+        DrawTextW(memDc,
+                  summary.c_str(),
+                  static_cast<int>(summary.size()),
+                  &hdrRect,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+        drawButton(layout.todoAddBtn,
+                   L"Add+",
+                   !viewModel.addingTodo,
+                   viewModel.hovered.action == FlyoutAction::TodoStartAdd,
+                   false);
+
+        // Expandable single-line long-text input container + accept checkmark button
+        if (viewModel.addingTodo) {
+            DrawRoundedPanel(memDc, layout.todoInputBox, btnRad, pal.inputBg, pal.buttonActive);
+            drawButton(layout.todoAcceptBtn,
+                       L"\x2714",
+                       false,
+                       viewModel.hovered.action == FlyoutAction::TodoAcceptInput,
+                       false,
+                       true);
         }
 
-        DrawRoundedPanel(memDc, r, btnRad, fill, isActive ? fill : pal.cardBorder);
-        SelectObject(memDc, labelFont_);
-        SetTextColor(memDc, tx);
-        RECT textRect = r;
-        DrawTextW(memDc,
-                  text.c_str(),
-                  static_cast<int>(text.size()),
-                  &textRect,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    };
+        // Scrollable checkbox list container
+        DrawRoundedPanel(memDc, layout.todoListRect, radius, pal.cardBackground, pal.cardBorder);
 
-    drawButton(layout.modeDockedBtn,
-               L"Docked",
-               viewModel.displayMode == model::DisplayMode::Docked,
-               viewModel.hovered == FlyoutAction::ModeDocked,
-               false);
-    drawButton(layout.modeFloatingBtn,
-               L"Floating",
-               viewModel.displayMode == model::DisplayMode::Floating,
-               viewModel.hovered == FlyoutAction::ModeFloating,
-               false);
-    drawButton(layout.unitBytesBtn,
-               L"B/s",
-               viewModel.speedUnit == model::SpeedUnit::BytesPerSec,
-               viewModel.hovered == FlyoutAction::UnitBytes,
-               false);
-    drawButton(layout.unitBitsBtn,
-               L"bps",
-               viewModel.speedUnit == model::SpeedUnit::BitsPerSec,
-               viewModel.hovered == FlyoutAction::UnitBits,
-               false);
-    drawButton(layout.resetBtn,
-               L"Reset Stats",
-               false,
-               viewModel.hovered == FlyoutAction::ResetStats,
-               false);
+        const auto rows = ComputeTodoRows(layout.todoListRect, todos, viewModel.todoScroll, dpi);
+        if (todos.empty()) {
+            SelectObject(memDc, smallFont_);
+            SetTextColor(memDc, pal.textSecondary);
+            RECT emptyRect = layout.todoListRect;
+            DrawTextW(memDc,
+                      L"No tasks yet \x2014 click Add+ to create one",
+                      -1,
+                      &emptyRect,
+                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        } else {
+            // Clip drawing strictly inside the rounded list card
+            const int savedDc = SaveDC(memDc);
+            IntersectClipRect(memDc,
+                              layout.todoListRect.left + 2,
+                              layout.todoListRect.top + 2,
+                              layout.todoListRect.right - 2,
+                              layout.todoListRect.bottom - 2);
+
+            const int checkRad = ScaleByDpi(4, dpi);
+            for (const auto& row : rows) {
+                const auto it = std::find_if(todos.begin(),
+                                             todos.end(),
+                                             [&row](const todo::TodoItem& t) {
+                                                 return t.id == row.itemId;
+                                             });
+                if (it == todos.end()) {
+                    continue;
+                }
+
+                const bool rowHovered =
+                    (viewModel.hovered.itemId == row.itemId) &&
+                    (viewModel.hovered.action == FlyoutAction::TodoToggleItem ||
+                     viewModel.hovered.action == FlyoutAction::TodoDeleteItem);
+                if (rowHovered) {
+                    DrawRoundedPanel(memDc, row.rowRect, btnRad, pal.buttonBg, pal.buttonBg);
+                }
+
+                // Checkbox
+                if (it->completed) {
+                    DrawRoundedPanel(
+                        memDc, row.checkRect, checkRad, pal.acceptBg, pal.acceptBg);
+                    SelectObject(memDc, smallFont_);
+                    SetTextColor(memDc, RGB(255, 255, 255));
+                    RECT chkTxt = row.checkRect;
+                    DrawTextW(memDc,
+                              L"\x2713",
+                              -1,
+                              &chkTxt,
+                              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                } else {
+                    DrawRoundedPanel(
+                        memDc, row.checkRect, checkRad, pal.inputBg, pal.textSecondary);
+                }
+
+                // Task text (wraps up to 2 lines cleanly for long text, strikethrough when completed)
+                SelectObject(memDc, it->completed ? strikeFont_ : smallFont_);
+                SetTextColor(memDc, it->completed ? pal.textSecondary : pal.textPrimary);
+                RECT txtRect = row.textRect;
+                DrawTextW(memDc,
+                          it->text.c_str(),
+                          static_cast<int>(it->text.size()),
+                          &txtRect,
+                          DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+                // Hover delete '×' button
+                const bool delHovered = (viewModel.hovered.action == FlyoutAction::TodoDeleteItem &&
+                                         viewModel.hovered.itemId == row.itemId);
+                if (rowHovered || delHovered) {
+                    if (delHovered) {
+                        DrawRoundedPanel(
+                            memDc, row.deleteBtn, checkRad, pal.dangerHover, pal.dangerHover);
+                    }
+                    SelectObject(memDc, labelFont_);
+                    SetTextColor(memDc, delHovered ? RGB(255, 255, 255) : pal.textSecondary);
+                    RECT delTxt = row.deleteBtn;
+                    DrawTextW(memDc,
+                              L"\x00D7",
+                              -1,
+                              &delTxt,
+                              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                }
+            }
+
+            // Subtle vertical scrollbar thumb when content exceeds viewport height
+            const int rowH       = ScaleByDpi(kBaseTodoRowH, dpi);
+            const int totalH     = static_cast<int>(todos.size()) * rowH;
+            const int viewportH  = (layout.todoListRect.bottom - layout.todoListRect.top) - ScaleByDpi(8, dpi);
+            if (totalH > viewportH && viewportH > 12) {
+                const int maxScroll   = totalH - viewportH;
+                const int thumbH      = std::max(ScaleByDpi(18, dpi), (viewportH * viewportH) / totalH);
+                const int trackH      = std::max(1, viewportH - thumbH);
+                const int scrollClmp  = std::clamp(viewModel.todoScroll, 0, maxScroll);
+                const int thumbTop    = layout.todoListRect.top + ScaleByDpi(4, dpi) +
+                                        (scrollClmp * trackH) / std::max(1, maxScroll);
+                const RECT thumbRect{layout.todoListRect.right - ScaleByDpi(5, dpi),
+                                     thumbTop,
+                                     layout.todoListRect.right - ScaleByDpi(2, dpi),
+                                     thumbTop + thumbH};
+                DrawRoundedPanel(memDc, thumbRect, 2, pal.cardBorder, pal.cardBorder);
+            }
+
+            RestoreDC(memDc, savedDc);
+        }
+
+        const std::wstring clearLabel =
+            (completedCount > 0) ? (L"Clear Done (" + std::to_wstring(completedCount) + L")")
+                                 : L"Clear Done";
+        drawButton(layout.todoClearBtn,
+                   clearLabel,
+                   false,
+                   viewModel.hovered.action == FlyoutAction::TodoClearCompleted,
+                   false);
+    }
+
+    // Shared footer Exit button
     drawButton(layout.exitBtn,
                L"Exit",
                false,
-               viewModel.hovered == FlyoutAction::Exit,
+               viewModel.hovered.action == FlyoutAction::Exit,
                true);
 
     SelectObject(memDc, oldFont);
@@ -647,13 +1023,19 @@ bool FlyoutMenu::EnsureFonts(int dpi) {
     }
 
     DestroyFonts();
-    fontDpi_   = effectiveDpi;
-    titleFont_ = CreateUiFont(10, effectiveDpi, FW_SEMIBOLD);
-    valueFont_ = CreateUiFont(12, effectiveDpi, FW_BOLD);
-    labelFont_ = CreateUiFont(9, effectiveDpi, FW_SEMIBOLD);
-    smallFont_ = CreateUiFont(8, effectiveDpi, FW_NORMAL);
+    fontDpi_    = effectiveDpi;
+    titleFont_  = CreateUiFont(10, effectiveDpi, FW_SEMIBOLD);
+    valueFont_  = CreateUiFont(12, effectiveDpi, FW_BOLD);
+    labelFont_  = CreateUiFont(9, effectiveDpi, FW_SEMIBOLD);
+    smallFont_  = CreateUiFont(8, effectiveDpi, FW_NORMAL);
+    strikeFont_ = CreateUiFont(8, effectiveDpi, FW_NORMAL, TRUE);
+
+    if (editHwnd_ != nullptr && IsWindow(editHwnd_) && smallFont_ != nullptr) {
+        SendMessageW(editHwnd_, WM_SETFONT, reinterpret_cast<WPARAM>(smallFont_), TRUE);
+    }
+
     return titleFont_ != nullptr && valueFont_ != nullptr && labelFont_ != nullptr &&
-           smallFont_ != nullptr;
+           smallFont_ != nullptr && strikeFont_ != nullptr;
 }
 
 void FlyoutMenu::DestroyFonts() noexcept {
@@ -667,7 +1049,24 @@ void FlyoutMenu::DestroyFonts() noexcept {
     del(valueFont_);
     del(labelFont_);
     del(smallFont_);
+    del(strikeFont_);
     fontDpi_ = 0;
+}
+
+void FlyoutMenu::EnsureInputBrush(COLORREF bgColor) {
+    if (inputBrush_ == nullptr || inputBrushColor_ != bgColor) {
+        DestroyInputBrush();
+        inputBrush_      = CreateSolidBrush(bgColor);
+        inputBrushColor_ = bgColor;
+    }
+}
+
+void FlyoutMenu::DestroyInputBrush() noexcept {
+    if (inputBrush_ != nullptr) {
+        DeleteObject(inputBrush_);
+        inputBrush_      = nullptr;
+        inputBrushColor_ = CLR_INVALID;
+    }
 }
 
 void FlyoutMenu::ApplyDwmAppearance(model::SystemTheme theme) const {
@@ -680,14 +1079,159 @@ void FlyoutMenu::ApplyDwmAppearance(model::SystemTheme theme) const {
     DwmSetWindowAttribute(hwnd_, kDwmwaUseImmersiveDarkMode, &useDarkMode, sizeof(useDarkMode));
 }
 
+void FlyoutMenu::SyncEditControlVisibility() {
+    if (editHwnd_ == nullptr || !IsWindow(editHwnd_)) {
+        return;
+    }
+
+    if (viewModel_.activeTab == model::DashboardTab::Todo && viewModel_.addingTodo) {
+        const RECT& r = layout_.todoEditRect;
+        SetWindowPos(editHwnd_,
+                     HWND_TOP,
+                     r.left,
+                     r.top,
+                     std::max<int>(10, r.right - r.left),
+                     std::max<int>(10, r.bottom - r.top),
+                     SWP_SHOWWINDOW);
+        if (smallFont_ != nullptr) {
+            SendMessageW(editHwnd_, WM_SETFONT, reinterpret_cast<WPARAM>(smallFont_), TRUE);
+        }
+    } else {
+        ShowWindow(editHwnd_, SW_HIDE);
+    }
+}
+
+void FlyoutMenu::BeginTodoInput() {
+    viewModel_.addingTodo = true;
+    const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+    const FlyoutSize size = ComputeScaledSize(dpi);
+    layout_               = ComputeLayout(size.width, size.height, dpi, true);
+    SyncEditControlVisibility();
+
+    if (editHwnd_ != nullptr && IsWindow(editHwnd_)) {
+        SetWindowTextW(editHwnd_, L"");
+        SetFocus(editHwnd_);
+    }
+    if (hwnd_ != nullptr && IsWindow(hwnd_)) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void FlyoutMenu::CommitTodoInput() {
+    if (!viewModel_.addingTodo) {
+        return;
+    }
+
+    std::wstring text;
+    if (editHwnd_ != nullptr && IsWindow(editHwnd_)) {
+        const int len = GetWindowTextLengthW(editHwnd_);
+        if (len > 0) {
+            text.assign(static_cast<size_t>(len), L'\0');
+            GetWindowTextW(editHwnd_, text.data(), len + 1);
+        }
+        SetWindowTextW(editHwnd_, L"");
+    }
+
+    const std::wstring trimmed = todo::TodoStore::TrimWhitespace(text);
+    viewModel_.addingTodo      = false;
+    viewModel_.todoScroll      = 0;
+
+    const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+    const FlyoutSize size = ComputeScaledSize(dpi);
+    layout_               = ComputeLayout(size.width, size.height, dpi, false);
+    SyncEditControlVisibility();
+
+    if (hwnd_ != nullptr && IsWindow(hwnd_)) {
+        SetFocus(hwnd_);
+    }
+
+    if (!trimmed.empty() && onTodoAdd_) {
+        onTodoAdd_(trimmed);
+    }
+
+    if (hwnd_ != nullptr && IsWindow(hwnd_)) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+void FlyoutMenu::CancelTodoInput() {
+    if (!viewModel_.addingTodo) {
+        return;
+    }
+
+    viewModel_.addingTodo = false;
+    if (editHwnd_ != nullptr && IsWindow(editHwnd_)) {
+        SetWindowTextW(editHwnd_, L"");
+    }
+
+    const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+    const FlyoutSize size = ComputeScaledSize(dpi);
+    layout_               = ComputeLayout(size.width, size.height, dpi, false);
+    SyncEditControlVisibility();
+
+    if (hwnd_ != nullptr && IsWindow(hwnd_)) {
+        SetFocus(hwnd_);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
 void FlyoutMenu::UpdateHover(int x, int y) {
-    const FlyoutAction hit = HitTest(x, y, layout_);
-    if (hit != viewModel_.hovered) {
+    const int dpi = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+    if (viewModel_.activeTab == model::DashboardTab::Todo && viewModel_.todos != nullptr) {
+        todoRows_ = ComputeTodoRows(layout_.todoListRect, *viewModel_.todos, viewModel_.todoScroll, dpi);
+    } else {
+        todoRows_.clear();
+    }
+
+    const FlyoutHitResult hit =
+        HitTest(x, y, viewModel_.activeTab, viewModel_.addingTodo, layout_, todoRows_);
+    if (hit.action != viewModel_.hovered.action || hit.itemId != viewModel_.hovered.itemId) {
         viewModel_.hovered = hit;
         if (hwnd_ != nullptr && IsWindow(hwnd_)) {
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
     }
+}
+
+void FlyoutMenu::ScrollTodoList(int deltaNotches) {
+    if (viewModel_.activeTab != model::DashboardTab::Todo || viewModel_.todos == nullptr) {
+        return;
+    }
+    const int dpi     = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+    const int rowH    = ScaleByDpi(kBaseTodoRowH, dpi);
+    const int listH   = (layout_.todoListRect.bottom - layout_.todoListRect.top) - ScaleByDpi(8, dpi);
+    const int totalH  = static_cast<int>(viewModel_.todos->size()) * rowH;
+    const int maxScrl = std::max(0, totalH - std::max(1, listH));
+
+    viewModel_.todoScroll = std::clamp(viewModel_.todoScroll - deltaNotches * rowH, 0, maxScrl);
+    if (hwnd_ != nullptr && IsWindow(hwnd_)) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+}
+
+LRESULT CALLBACK FlyoutMenu::EditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto* self = reinterpret_cast<FlyoutMenu*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (self != nullptr) {
+        if (msg == WM_KEYDOWN) {
+            if (wParam == VK_RETURN) {
+                PostMessageW(self->hwnd_, kMsgCommitTodo, 0, 0);
+                return 0;
+            }
+            if (wParam == VK_ESCAPE) {
+                PostMessageW(self->hwnd_, kMsgCancelTodo, 0, 0);
+                return 0;
+            }
+        } else if (msg == WM_CHAR) {
+            // Suppress Windows error beep on Enter / Escape inside single-line EDIT
+            if (wParam == VK_RETURN || wParam == VK_ESCAPE) {
+                return 0;
+            }
+        }
+        if (self->origEditProc_ != nullptr) {
+            return CallWindowProcW(self->origEditProc_, hwnd, msg, wParam, lParam);
+        }
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
 LRESULT CALLBACK FlyoutMenu::StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -713,6 +1257,15 @@ LRESULT FlyoutMenu::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
     switch (msg) {
         case WM_ERASEBKGND:
             return 1;
+
+        case WM_CTLCOLOREDIT: {
+            const FlyoutPalette pal = GetPaletteForTheme(viewModel_.theme);
+            EnsureInputBrush(pal.inputBg);
+            HDC editDc = reinterpret_cast<HDC>(wParam);
+            SetTextColor(editDc, pal.textPrimary);
+            SetBkColor(editDc, pal.inputBg);
+            return reinterpret_cast<LRESULT>(inputBrush_);
+        }
 
         case WM_PAINT: {
             PAINTSTRUCT ps{};
@@ -746,27 +1299,69 @@ LRESULT FlyoutMenu::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
             UpdateHover(-1, -1);
             return 0;
 
-        case WM_LBUTTONUP: {
-            const int          x      = static_cast<short>(LOWORD(lParam));
-            const int          y      = static_cast<short>(HIWORD(lParam));
-            const FlyoutAction action = HitTest(x, y, layout_);
-            if (action != FlyoutAction::None && onAction_) {
-                onAction_(action);
+        case WM_MOUSEWHEEL: {
+            const int delta   = GET_WHEEL_DELTA_WPARAM(wParam);
+            const int notches = (delta != 0) ? (delta / WHEEL_DELTA) : 0;
+            if (notches != 0) {
+                ScrollTodoList(notches);
             }
             return 0;
         }
 
+        case WM_LBUTTONUP: {
+            const int x   = static_cast<short>(LOWORD(lParam));
+            const int y   = static_cast<short>(HIWORD(lParam));
+            const int dpi = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+            if (viewModel_.activeTab == model::DashboardTab::Todo && viewModel_.todos != nullptr) {
+                todoRows_ =
+                    ComputeTodoRows(layout_.todoListRect, *viewModel_.todos, viewModel_.todoScroll, dpi);
+            } else {
+                todoRows_.clear();
+            }
+
+            const FlyoutHitResult hit =
+                HitTest(x, y, viewModel_.activeTab, viewModel_.addingTodo, layout_, todoRows_);
+
+            if (hit.action == FlyoutAction::TodoStartAdd) {
+                BeginTodoInput();
+                return 0;
+            }
+            if (hit.action == FlyoutAction::TodoAcceptInput) {
+                CommitTodoInput();
+                return 0;
+            }
+            if (hit.action != FlyoutAction::None && onAction_) {
+                onAction_(hit.action, hit.itemId);
+            }
+            return 0;
+        }
+
+        case kMsgCommitTodo:
+            CommitTodoInput();
+            return 0;
+
+        case kMsgCancelTodo:
+            CancelTodoInput();
+            return 0;
+
         case WM_KEYDOWN:
             if (wParam == VK_ESCAPE) {
-                Hide();
+                if (viewModel_.addingTodo) {
+                    CancelTodoInput();
+                } else {
+                    Hide();
+                }
                 return 0;
             }
             break;
 
         case WM_ACTIVATE:
-            // Auto-dismiss when the user clicks anywhere outside the flyout.
+            // Auto-dismiss when the user clicks anywhere outside the flyout (ignoring child edit).
             if (LOWORD(wParam) == WA_INACTIVE) {
-                Hide();
+                HWND activating = reinterpret_cast<HWND>(lParam);
+                if (activating == nullptr || activating != editHwnd_) {
+                    Hide();
+                }
                 return 0;
             }
             break;

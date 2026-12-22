@@ -55,6 +55,11 @@ model::UserConfiguration ConfigManager::Sanitize(const model::UserConfiguration&
         clean.speedUnit = model::SpeedUnit::BytesPerSec;
     }
 
+    if (clean.lastActiveTab != model::DashboardTab::Network &&
+        clean.lastActiveTab != model::DashboardTab::Todo) {
+        clean.lastActiveTab = model::DashboardTab::Network;
+    }
+
     clean.refreshIntervalMs = std::clamp(clean.refreshIntervalMs, kMinRefreshMs, kMaxRefreshMs);
     return clean;
 }
@@ -63,7 +68,7 @@ bool ConfigManager::Equals(const model::UserConfiguration& a,
                            const model::UserConfiguration& b) noexcept {
     return a.displayMode == b.displayMode && a.speedUnit == b.speedUnit &&
            a.floatingPosX == b.floatingPosX && a.floatingPosY == b.floatingPosY &&
-           a.refreshIntervalMs == b.refreshIntervalMs;
+           a.refreshIntervalMs == b.refreshIntervalMs && a.lastActiveTab == b.lastActiveTab;
 }
 
 model::UserConfiguration ConfigManager::Load() const {
@@ -95,6 +100,11 @@ model::UserConfiguration ConfigManager::Load() const {
     }
     if (ReadDwordValue(guard.key, constants::kRegValRefreshInterval, val)) {
         config.refreshIntervalMs = static_cast<int>(static_cast<int32_t>(val));
+    }
+    if (ReadDwordValue(guard.key, constants::kRegValLastActiveTab, val)) {
+        config.lastActiveTab = (val == static_cast<DWORD>(model::DashboardTab::Todo))
+                                   ? model::DashboardTab::Todo
+                                   : model::DashboardTab::Network;
     }
 
     return Sanitize(config);
@@ -134,6 +144,9 @@ bool ConfigManager::Save(const model::UserConfiguration& config) const {
     ok &= WriteDwordValue(guard.key,
                           constants::kRegValRefreshInterval,
                           static_cast<DWORD>(static_cast<int32_t>(clean.refreshIntervalMs)));
+    ok &= WriteDwordValue(guard.key,
+                          constants::kRegValLastActiveTab,
+                          static_cast<DWORD>(clean.lastActiveTab));
 
     return ok;
 }
