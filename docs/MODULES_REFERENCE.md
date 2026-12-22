@@ -55,21 +55,22 @@ flowchart TD
   - Dynamically resolves `GetDpiForWindow` from `user32.dll` (MinGW/MSVC portable) and self-heals stale parents during `SyncPosition()`.
 
 ### `WidgetRenderer` (`include/netspeed/ui/WidgetRenderer.h`)
-- **Cached GDI Pipeline**:
-  - Caches `backBufferDc_` / `backBufferBmp_` (reallocating only on dimension change) and themed `bgBrush_` / `borderBrush_` (reallocating only on colour change) for **zero per-tick GDI allocations**.
-  - Deterministic teardown in `Shutdown()` / `~WidgetRenderer()`.
+- **32-Bit Premultiplied ARGB Layered Rendering**:
+  - Renders into cached top-down 32-bit ARGB & greyscale glyph-mask DIBs (`EnsureArgbSurfaces`) and pushes frames via `UpdateLayeredWindow(..., ULW_ALPHA)`.
+  - Uses `alpha = 1` (`kDockedHitTestAlpha`) on Docked background pixels so the surface remains visually invisible over Mica/Acrylic taskbars while making **100% of the taskbar container hit-testable/clickable**.
+  - Also maintains a cached `PaintToDc` back-buffer & brush fallback for `WM_PAINT` and headless DIB tests, with deterministic teardown in `Shutdown()`.
 - **Typography & Layout**:
-  - 9 pt `Segoe UI` Semibold with `ANTIALIASED_QUALITY` greyscale anti-aliasing (ADR-002 — avoids ClearType colour fringes over colour-key transparency).
+  - 9 pt `Segoe UI` Semibold with `ANTIALIASED_QUALITY` greyscale anti-aliasing composited via Porter-Duff source-over math.
   - Two-column `ComputeRowLayout` + `SplitSpeedRow` keeps `↓` / `↑` arrows stationary on the left in theme-tuned accent colours while speed values right-align cleanly.
 - **Appearance & Theme**:
-  - Reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\SystemUsesLightTheme` for Light/Dark palettes (zero colour-key collisions with `RGB(1, 1, 1)`).
-  - Applies `LWA_COLORKEY` (`RGB(1, 1, 1)`) in Docked mode, and `LWA_ALPHA` (`230`) + Windows 11 `DWMWA_WINDOW_CORNER_PREFERENCE` (`33` → `DWMWCP_ROUND`) + `DWMWA_USE_IMMERSIVE_DARK_MODE` (`20`) in Floating mode.
-- **Testability Seam**: `PaintToDc(HDC, width, height, ...)` enables pixel-level verification on 32-bit in-memory DIBs without an `HWND`.
+  - Reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\SystemUsesLightTheme` for Light/Dark palettes.
+  - Applies Windows 11 `DWMWA_WINDOW_CORNER_PREFERENCE` (`33` → `DWMWCP_ROUND`) and `DWMWA_USE_IMMERSIVE_DARK_MODE` (`20`) in Floating mode.
 
-### `FlyoutMenu` (`include/netspeed/ui/FlyoutMenu.h`)
-- **Native Win32 + DWM Flyout**: Topmost borderless `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST` with Windows 11 `DWMWA_WINDOW_CORNER_PREFERENCE` (`DWMWCP_ROUND`) and `DWMWA_USE_IMMERSIVE_DARK_MODE`, Light/Dark theme palettes, and Per-Monitor DPI scaling (`288×284` @ 96 DPI).
-- **Live Telemetry & Graph**: Shares `cli::DashboardStats` (60-sample rolling ring) with `netspeed-ctl` to display live Download/Upload cards (current, peak, cumulative volume) and a dual-series 60-second GDI polyline sparkline graph.
-- **Interactive Controls & UX**: Pure `ComputeAnchorPosition`, `ComputeLayout`, and `HitTest` drive hoverable quick buttons (`Docked`, `Floating`, `B/s`, `bps`, `Reset Stats`, `Exit`), with `WA_INACTIVE` / `Esc` auto-dismissal and `WasJustDismissed()` click-toggle debounce.
+### `FlyoutMenu` (`include/netspeed/ui/FlyoutMenu.h`) & `TodoStore` (`include/netspeed/todo/TodoStore.h`)
+- **Tabbed Win32 + DWM Flyout**: Topmost borderless `WS_POPUP | WS_CLIPCHILDREN | WS_EX_TOOLWINDOW | WS_EX_TOPMOST` with Windows 11 rounded corners, Light/Dark palettes, Per-Monitor DPI scaling (`304×336` @ 96 DPI), and a top **Network | To-Do** tab bar whose active selection persists via `ConfigManager` (`LastActiveTab`).
+- **Network Tab**: Shares `cli::DashboardStats` (60-sample rolling ring) with `netspeed-ctl` to display live Download/Upload cards and a dual-series 60-second GDI polyline graph plus quick toggles.
+- **To-Do Tab**: Includes an **`Add+`** button opening a subclassed native Win32 `EDIT` control (`ES_AUTOHSCROLL`, 1,024-char limit, themed via `WM_CTLCOLOREDIT`), **`Enter` / `✔`** top-insertion into `TodoStore` (`%LOCALAPPDATA%\NetSpeedTaskbar\todos.tsv` escaped UTF-8 TSV), scrollable checkbox list (`WM_MOUSEWHEEL`), strikethrough completed items, hover delete (`×`), and **Clear Done**.
+- **Interactive Controls & UX**: Pure `ComputeAnchorPosition`, `ComputeLayout`, `ComputeTodoRows`, and `HitTest`, with `WA_INACTIVE` / `Esc` auto-dismissal and `WasJustDismissed()` click-toggle debounce.
 
 ### `ConfigManager` (`include/netspeed/config/ConfigManager.h`)
 - **RAII & Isolation**: Wraps all `HKEY` handles in `RegKeyGuard` and accepts an optional Registry key override in its constructor (defaulting to `HKCU\Software\NetSpeedTaskbar`) for isolated unit testing.
@@ -106,14 +107,15 @@ flowchart TD
 
 ## 4. Testing Architecture (`tests/`)
 
-Zero-dependency C++17 test runner (`build\...\netspeed_tests.exe`, also registered via CTest as `NetSpeedUnitTests`) executing **216 assertions** across 7 focused suites:
+Zero-dependency C++17 test runner (`build\vX.Y.Z\netspeed_tests.exe`, also registered via CTest as `NetSpeedUnitTests`) executing **250 assertions** across 8 focused suites:
 
 | Suite File | Assertions | Coverage Highlights |
 | :--- | :---: | :--- |
 | `tests/test_telemetry.cpp` | 50 | Adapter filtering (physical, NDIS filter, loopback, VPN tunnel, down, virtual), clamped rates, multi-NIC per-LUID join/disconnect/sleep/reset state machine, speed formatting & rounding promotion, live `GetIfTable2` smoke test. |
 | `tests/test_cli.cpp` | 38 | `DashboardStats` ring wrap-around/peaks/totals/reset, `SparklineRenderer` Unicode/ASCII scaling & full-frame assertions, CLI flag & interactive command parsing, JSON snapshot formatting. |
 | `tests/test_taskbar.cpp` | 40 | DPI scaling (`96`–`192`), bottom/top/vertical/thin/negative-coordinate/empty-tray docked geometry, floating work-area clamping, change detection, ADR-001 fallback, read-only `Shell_TrayWnd` smoke check. |
-| `tests/test_renderer.cpp` | 36 | Light/Dark palette & ADR-002 colour-key collision invariants, DPI font heights, two-column row layout & text splitting, real 32-bit DIB pixel tests (`RGB(1,1,1)` colour key, Floating border/surface, download/upload ink, back-buffer cache reuse & resize reallocation, `Shutdown` cleanup). |
-| `tests/test_flyout.cpp` | 24 | DPI scaling, bottom/top monitor work-area anchor clamping, hit-testing for every interactive button, Light/Dark palettes, and 32-bit DIB rendering with live `DashboardStats` history. |
-| `tests/test_config.cpp` | 13 | `Sanitize` clamping/enum normalization/negative coordinates, `Equals` diff detection, isolated PID-scoped HKCU round-trip tests with RAII `RegDeleteTreeW` cleanup. |
+| `tests/test_renderer.cpp` | 40 | Light/Dark palette invariants, DPI font heights, two-column row layout & text splitting, real 32-bit DIB pixel tests, back-buffer reuse, and `RenderArgbSurface` verifying Docked `alpha = 1` full-container clickability & text alpha. |
+| `tests/test_flyout.cpp` | 31 | DPI scaling, bottom/top monitor work-area anchor clamping, Network & To-Do tab hit-testing (`Add+`, `✔`, checkbox toggle, delete), Light/Dark palettes, and 32-bit DIB rendering for both tabs. |
+| `tests/test_todo.cpp` | 21 | Whitespace trimming, empty rejection, top-insertion ordering, 300-char long-text & escaped-character serialization, disk save/load round-trip, toggle, delete, and `ClearCompleted`. |
+| `tests/test_config.cpp` | 15 | `Sanitize` clamping/enum normalization (including `LastActiveTab`) & negative coordinates, `Equals` diff detection, isolated PID-scoped HKCU round-trip tests with RAII `RegDeleteTreeW` cleanup. |
 | `tests/test_app.cpp` | 15 | `ReduceCommand` transitions & no-ops, `ResolveEffectiveMode`, `ShouldExitOnWidgetDestroy`, and live Win32 single-instance named-mutex mutual exclusion. |

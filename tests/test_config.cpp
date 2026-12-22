@@ -46,6 +46,7 @@ void TestSanitizeAndEquals() {
     UserConfiguration raw{};
     raw.displayMode       = static_cast<DisplayMode>(99);
     raw.speedUnit         = static_cast<SpeedUnit>(42);
+    raw.lastActiveTab     = static_cast<netspeed::model::DashboardTab>(77);
     raw.floatingPosX      = -1920;
     raw.floatingPosY      = -480;
     raw.refreshIntervalMs = 50; // below minimum
@@ -53,6 +54,8 @@ void TestSanitizeAndEquals() {
     const auto cleanLow = ConfigManager::Sanitize(raw);
     ExpectTrue(cleanLow.displayMode == DisplayMode::Docked, "Sanitize_InvalidDisplayModeDefaults");
     ExpectTrue(cleanLow.speedUnit == SpeedUnit::BytesPerSec, "Sanitize_InvalidSpeedUnitDefaults");
+    ExpectTrue(cleanLow.lastActiveTab == netspeed::model::DashboardTab::Network,
+               "Sanitize_InvalidLastActiveTabDefaults");
     ExpectEqInt(cleanLow.floatingPosX, -1920, "Sanitize_PreservesNegativeX");
     ExpectEqInt(cleanLow.floatingPosY, -480, "Sanitize_PreservesNegativeY");
     ExpectEqInt(cleanLow.refreshIntervalMs,
@@ -84,6 +87,10 @@ void TestSanitizeAndEquals() {
 
     b.refreshIntervalMs = 500;
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsIntervalDiff");
+    b = a;
+
+    b.lastActiveTab = netspeed::model::DashboardTab::Todo;
+    ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsLastActiveTabDiff");
 }
 
 void TestIsolatedRegistryRoundTrip() {

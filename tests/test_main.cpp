@@ -5,6 +5,7 @@ int RunCliTests();
 int RunTaskbarTests();
 int RunRendererTests();
 int RunFlyoutTests();
+int RunTodoTests();
 int RunConfigTests();
 int RunAppTests();
 
@@ -15,6 +16,7 @@ int main() {
     failures += RunTaskbarTests();
     failures += RunRendererTests();
     failures += RunFlyoutTests();
+    failures += RunTodoTests();
     failures += RunConfigTests();
     failures += RunAppTests();
 

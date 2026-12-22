@@ -26,14 +26,21 @@ enum class SystemTheme : uint32_t {
     Light = 1
 };
 
+// Active tab inside the in-app Flyout Dashboard
+enum class DashboardTab : uint32_t {
+    Network = 0,
+    Todo    = 1
+};
+
 // Persistent user settings stored under HKCU\Software\NetSpeedTaskbar
 // (ERD: USER_CONFIGURATION)
 struct UserConfiguration {
-    DisplayMode displayMode       = DisplayMode::Docked;
-    SpeedUnit   speedUnit         = SpeedUnit::BytesPerSec;
-    int         floatingPosX      = 100;
-    int         floatingPosY      = 100;
-    int         refreshIntervalMs = constants::kDefaultRefreshMs;
+    DisplayMode  displayMode       = DisplayMode::Docked;
+    SpeedUnit    speedUnit         = SpeedUnit::BytesPerSec;
+    int          floatingPosX      = 100;
+    int          floatingPosY      = 100;
+    int          refreshIntervalMs = constants::kDefaultRefreshMs;
+    DashboardTab lastActiveTab     = DashboardTab::Network;
 };
 
 // Runtime Win32 window state (ERD: WIDGET_WINDOW_STATE)

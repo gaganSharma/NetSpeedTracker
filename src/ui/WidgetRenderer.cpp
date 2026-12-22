@@ -3,6 +3,7 @@
 #include "netspeed/core/Constants.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace netspeed::ui {
 
@@ -24,6 +25,45 @@ int ScaleByDpi(int baseValue, int dpi) noexcept {
     return (baseValue * effectiveDpi + (constants::kBaseDpi / 2)) / constants::kBaseDpi;
 }
 
+uint32_t MakePremultipliedPixel(COLORREF color, uint8_t alpha) noexcept {
+    const uint32_t a = alpha;
+    const uint32_t r = (static_cast<uint32_t>(GetRValue(color)) * a + 127u) / 255u;
+    const uint32_t g = (static_cast<uint32_t>(GetGValue(color)) * a + 127u) / 255u;
+    const uint32_t b = (static_cast<uint32_t>(GetBValue(color)) * a + 127u) / 255u;
+    return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
+bool CreateTopDownDib32(int width, int height, HDC& outDc, HBITMAP& outBmp, HGDIOBJ& outOld, uint32_t*& outPixels) {
+    outDc = CreateCompatibleDC(nullptr);
+    if (outDc == nullptr) {
+        return false;
+    }
+
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth       = width;
+    bmi.bmiHeader.biHeight      = -height; // top-down
+    bmi.bmiHeader.biPlanes      = 1;
+    bmi.bmiHeader.biBitCount    = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    outBmp     = CreateDIBSection(outDc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (outBmp == nullptr || bits == nullptr) {
+        if (outBmp != nullptr) {
+            DeleteObject(outBmp);
+            outBmp = nullptr;
+        }
+        DeleteDC(outDc);
+        outDc = nullptr;
+        return false;
+    }
+
+    outOld    = SelectObject(outDc, outBmp);
+    outPixels = static_cast<uint32_t*>(bits);
+    return true;
+}
+
 } // namespace
 
 WidgetRenderer::~WidgetRenderer() {
@@ -43,6 +83,7 @@ bool WidgetRenderer::Initialize(HWND                         hwnd,
 void WidgetRenderer::Shutdown() noexcept {
     DestroyBrushes();
     DestroyBackBuffer();
+    DestroyArgbSurfaces();
     DestroyFonts();
 }
 
@@ -63,18 +104,15 @@ void WidgetRenderer::UpdateAppearance(HWND               hwnd,
         return;
     }
 
+    // Note: layered transparency is driven exclusively by UpdateLayeredWindow(..., ULW_ALPHA)
+    // so we intentionally do NOT call SetLayeredWindowAttributes (avoiding Win32 mode conflict).
     if (mode == model::DisplayMode::Docked) {
-        // ADR-002: colour-key transparency over Mica/Acrylic taskbar
-        SetLayeredWindowAttributes(hwnd, constants::kTransparencyColorKey, 255, LWA_COLORKEY);
         const DWORD cornerPref = kDwmwcpDefault;
         DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &cornerPref, sizeof(cornerPref));
     } else {
-        // Floating pill: translucent background + native Windows 11 rounded corners & dark-mode border
-        SetLayeredWindowAttributes(hwnd, 0, constants::kFloatingOpacityAlpha, LWA_ALPHA);
-        const DWORD cornerPref = kDwmwcpRound;
+        const DWORD cornerPref  = kDwmwcpRound;
+        const BOOL  useDarkMode = (theme == model::SystemTheme::Dark) ? TRUE : FALSE;
         DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &cornerPref, sizeof(cornerPref));
-
-        const BOOL useDarkMode = (theme == model::SystemTheme::Dark) ? TRUE : FALSE;
         DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkMode, &useDarkMode, sizeof(useDarkMode));
     }
 }
@@ -107,6 +145,112 @@ model::SystemTheme WidgetRenderer::DetectSystemTheme() {
         return model::SystemTheme::Light;
     }
     return model::SystemTheme::Dark;
+}
+
+bool WidgetRenderer::RenderArgbSurface(int                           width,
+                                       int                           height,
+                                       const model::DisplayContext&  displayContext,
+                                       const model::FormattedSpeeds& speeds,
+                                       model::DisplayMode            mode) {
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+
+    const int effectiveDpi =
+        (displayContext.dpiScale > 0) ? displayContext.dpiScale : constants::kBaseDpi;
+    if (font_ == nullptr || effectiveDpi != currentDpi_) {
+        CreateFontsForDpi(effectiveDpi);
+    }
+
+    if (!EnsureArgbSurfaces(width, height)) {
+        return false;
+    }
+
+    const ThemePalette palette = GetPaletteForTheme(displayContext.systemTheme, mode);
+    const size_t       totalPx = static_cast<size_t>(width) * static_cast<size_t>(height);
+
+    // Fill premultiplied ARGB background:
+    // - Docked mode uses alpha = 1 (0.39% opacity): visually invisible over Mica/Acrylic,
+    //   yet 100% solid to Win32 mouse hit-testing across the ENTIRE container!
+    // - Floating mode uses translucent themed surface (alpha = 230) + crisp 1px border.
+    if (mode == model::DisplayMode::Docked) {
+        const uint32_t bgPx = MakePremultipliedPixel(RGB(0, 0, 0), kDockedHitTestAlpha);
+        std::fill(argbPixels_, argbPixels_ + totalPx, bgPx);
+    } else {
+        const uint32_t bgPx     = MakePremultipliedPixel(palette.backgroundColor,
+                                                         constants::kFloatingOpacityAlpha);
+        const uint32_t borderPx = MakePremultipliedPixel(palette.borderColor, 245);
+        std::fill(argbPixels_, argbPixels_ + totalPx, bgPx);
+
+        for (int x = 0; x < width; ++x) {
+            argbPixels_[x]                                = borderPx;
+            argbPixels_[(height - 1) * width + x]         = borderPx;
+        }
+        for (int y = 0; y < height; ++y) {
+            argbPixels_[y * width]                        = borderPx;
+            argbPixels_[y * width + (width - 1)]          = borderPx;
+        }
+    }
+
+    const WidgetLayout layout = ComputeRowLayout(width, height, currentDpi_);
+
+    const std::wstring rawDown =
+        speeds.downloadText.empty() ? std::wstring(L"\x2193 0 B/s") : speeds.downloadText;
+    const std::wstring rawUp =
+        speeds.uploadText.empty() ? std::wstring(L"\x2191 0 B/s") : speeds.uploadText;
+
+    const SplitRowText downRow = SplitSpeedRow(rawDown);
+    const SplitRowText upRow   = SplitSpeedRow(rawUp);
+
+    constexpr UINT kArrowFlags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    constexpr UINT kValueFlags = DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+
+    if (!downRow.arrow.empty()) {
+        CompositeMaskedText(downRow.arrow, layout.downloadArrow, kArrowFlags, palette.downloadArrowColor);
+    }
+    CompositeMaskedText(downRow.value, layout.downloadValue, kValueFlags, palette.downloadColor);
+
+    if (!upRow.arrow.empty()) {
+        CompositeMaskedText(upRow.arrow, layout.uploadArrow, kArrowFlags, palette.uploadArrowColor);
+    }
+    CompositeMaskedText(upRow.value, layout.uploadValue, kValueFlags, palette.uploadColor);
+
+    return true;
+}
+
+bool WidgetRenderer::RenderLayered(HWND                            hwnd,
+                                   const model::WidgetWindowState& windowState,
+                                   const model::DisplayContext&    displayContext,
+                                   const model::FormattedSpeeds&   speeds,
+                                   model::DisplayMode              mode) {
+    if (hwnd == nullptr || !IsWindow(hwnd)) {
+        return false;
+    }
+
+    RECT clientRect{};
+    int  width  = windowState.widthPx;
+    int  height = windowState.heightPx;
+    if (GetClientRect(hwnd, &clientRect) && (clientRect.right > clientRect.left) &&
+        (clientRect.bottom > clientRect.top)) {
+        width  = clientRect.right - clientRect.left;
+        height = clientRect.bottom - clientRect.top;
+    }
+
+    if (!RenderArgbSurface(width, height, displayContext, speeds, mode)) {
+        return false;
+    }
+
+    SIZE          wndSize{width, height};
+    POINT         srcPt{0, 0};
+    BLENDFUNCTION blend{};
+    blend.BlendOp             = AC_SRC_OVER;
+    blend.BlendFlags          = 0;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat         = AC_SRC_ALPHA;
+
+    // Passing pptDst = nullptr updates only the layered surface without altering TaskbarDocker position.
+    return UpdateLayeredWindow(
+               hwnd, nullptr, nullptr, &wndSize, argbDc_, &srcPt, 0, &blend, ULW_ALPHA) != 0;
 }
 
 void WidgetRenderer::Paint(HWND                            hwnd,
@@ -249,9 +393,9 @@ WidgetLayout WidgetRenderer::ComputeRowLayout(int width, int height, int dpi) no
         return layout;
     }
 
-    const int padX      = std::min(std::max(ScaleByDpi(kBasePadXPx, dpi), 2), width / 4);
-    const int padY      = std::min(std::max(ScaleByDpi(kBasePadYPx, dpi), 1), height / 4);
-    const int innerLeft = padX;
+    const int padX       = std::min(std::max(ScaleByDpi(kBasePadXPx, dpi), 2), width / 4);
+    const int padY       = std::min(std::max(ScaleByDpi(kBasePadYPx, dpi), 1), height / 4);
+    const int innerLeft  = padX;
     const int innerRight = std::max(innerLeft, width - padX);
     const int innerWidth = innerRight - innerLeft;
 
@@ -299,18 +443,23 @@ bool WidgetRenderer::HasFont() const noexcept {
 }
 
 bool WidgetRenderer::HasBackBuffer() const noexcept {
-    return backBufferDc_ != nullptr && backBufferBmp_ != nullptr;
+    return (backBufferDc_ != nullptr && backBufferBmp_ != nullptr) ||
+           (argbDc_ != nullptr && argbBmp_ != nullptr);
 }
 
 uint32_t WidgetRenderer::BackBufferAllocCount() const noexcept {
     return bufferAllocCount_;
 }
 
+const uint32_t* WidgetRenderer::ArgbPixels() const noexcept {
+    return argbPixels_;
+}
+
 bool WidgetRenderer::CreateFontsForDpi(int dpi) {
     DestroyFonts();
     currentDpi_ = (dpi > 0) ? dpi : constants::kBaseDpi;
 
-    // 9 pt Segoe UI Semibold with greyscale ANTIALIASED_QUALITY (ADR-002: no ClearType colour fringes)
+    // 9 pt Segoe UI Semibold with greyscale ANTIALIASED_QUALITY (clean coverage mask & no fringes)
     LOGFONTW lf{};
     lf.lfHeight         = ComputeFontHeightPx(currentDpi_);
     lf.lfWeight         = FW_SEMIBOLD;
@@ -329,6 +478,122 @@ void WidgetRenderer::DestroyFonts() noexcept {
     if (font_ != nullptr) {
         DeleteObject(font_);
         font_ = nullptr;
+    }
+}
+
+bool WidgetRenderer::EnsureArgbSurfaces(int width, int height) {
+    if (argbDc_ != nullptr && maskDc_ != nullptr && argbWidth_ == width && argbHeight_ == height) {
+        return true;
+    }
+
+    DestroyArgbSurfaces();
+
+    if (!CreateTopDownDib32(width, height, argbDc_, argbBmp_, oldArgbBmp_, argbPixels_)) {
+        return false;
+    }
+    if (!CreateTopDownDib32(width, height, maskDc_, maskBmp_, oldMaskBmp_, maskPixels_)) {
+        DestroyArgbSurfaces();
+        return false;
+    }
+
+    argbWidth_  = width;
+    argbHeight_ = height;
+    return true;
+}
+
+void WidgetRenderer::DestroyArgbSurfaces() noexcept {
+    if (argbDc_ != nullptr) {
+        if (oldArgbBmp_ != nullptr) {
+            SelectObject(argbDc_, oldArgbBmp_);
+            oldArgbBmp_ = nullptr;
+        }
+        if (argbBmp_ != nullptr) {
+            DeleteObject(argbBmp_);
+            argbBmp_ = nullptr;
+        }
+        DeleteDC(argbDc_);
+        argbDc_ = nullptr;
+    }
+    if (maskDc_ != nullptr) {
+        if (oldMaskBmp_ != nullptr) {
+            SelectObject(maskDc_, oldMaskBmp_);
+            oldMaskBmp_ = nullptr;
+        }
+        if (maskBmp_ != nullptr) {
+            DeleteObject(maskBmp_);
+            maskBmp_ = nullptr;
+        }
+        DeleteDC(maskDc_);
+        maskDc_ = nullptr;
+    }
+    argbPixels_ = nullptr;
+    maskPixels_ = nullptr;
+    argbWidth_  = 0;
+    argbHeight_ = 0;
+}
+
+void WidgetRenderer::CompositeMaskedText(const std::wstring& text,
+                                         const RECT&         rect,
+                                         UINT                drawFlags,
+                                         COLORREF            color) {
+    if (text.empty() || maskDc_ == nullptr || maskPixels_ == nullptr || argbPixels_ == nullptr) {
+        return;
+    }
+
+    // Clear glyph coverage mask to pure black inside rect bounds
+    const int x0 = std::clamp<int>(rect.left, 0, argbWidth_);
+    const int y0 = std::clamp<int>(rect.top, 0, argbHeight_);
+    const int x1 = std::clamp<int>(rect.right, 0, argbWidth_);
+    const int y1 = std::clamp<int>(rect.bottom, 0, argbHeight_);
+    if (x0 >= x1 || y0 >= y1) {
+        return;
+    }
+
+    for (int y = y0; y < y1; ++y) {
+        std::memset(maskPixels_ + y * argbWidth_ + x0, 0, static_cast<size_t>(x1 - x0) * sizeof(uint32_t));
+    }
+
+    HGDIOBJ oldFont = (font_ != nullptr) ? SelectObject(maskDc_, font_) : nullptr;
+    SetBkMode(maskDc_, TRANSPARENT);
+    SetTextColor(maskDc_, RGB(255, 255, 255));
+    RECT drawRect = rect;
+    DrawTextW(maskDc_, text.c_str(), static_cast<int>(text.size()), &drawRect, drawFlags);
+    if (oldFont != nullptr) {
+        SelectObject(maskDc_, oldFont);
+    }
+
+    const uint32_t fgR = GetRValue(color);
+    const uint32_t fgG = GetGValue(color);
+    const uint32_t fgB = GetBValue(color);
+
+    // Porter-Duff source-over compositing in premultiplied BGRA space
+    for (int y = y0; y < y1; ++y) {
+        uint32_t*       dstRow  = argbPixels_ + y * argbWidth_;
+        const uint32_t* maskRow = maskPixels_ + y * argbWidth_;
+        for (int x = x0; x < x1; ++x) {
+            const uint32_t cov = (maskRow[x] >> 16) & 0xFFu;
+            if (cov == 0u) {
+                continue;
+            }
+
+            const uint32_t srcR = (fgR * cov + 127u) / 255u;
+            const uint32_t srcG = (fgG * cov + 127u) / 255u;
+            const uint32_t srcB = (fgB * cov + 127u) / 255u;
+            const uint32_t invA = 255u - cov;
+
+            const uint32_t dst  = dstRow[x];
+            const uint32_t dstA = (dst >> 24) & 0xFFu;
+            const uint32_t dstR = (dst >> 16) & 0xFFu;
+            const uint32_t dstG = (dst >> 8) & 0xFFu;
+            const uint32_t dstB = dst & 0xFFu;
+
+            const uint32_t outA = std::min<uint32_t>(255u, cov + (dstA * invA + 127u) / 255u);
+            const uint32_t outR = std::min<uint32_t>(255u, srcR + (dstR * invA + 127u) / 255u);
+            const uint32_t outG = std::min<uint32_t>(255u, srcG + (dstG * invA + 127u) / 255u);
+            const uint32_t outB = std::min<uint32_t>(255u, srcB + (dstB * invA + 127u) / 255u);
+
+            dstRow[x] = (outA << 24) | (outR << 16) | (outG << 8) | outB;
+        }
     }
 }
 

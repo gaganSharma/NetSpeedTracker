@@ -23,6 +23,7 @@ inline constexpr wchar_t kRegValSpeedUnit[]        = L"SpeedUnit";
 inline constexpr wchar_t kRegValFloatingPosX[]     = L"FloatingPosX";
 inline constexpr wchar_t kRegValFloatingPosY[]     = L"FloatingPosY";
 inline constexpr wchar_t kRegValRefreshInterval[]  = L"RefreshIntervalMs";
+inline constexpr wchar_t kRegValLastActiveTab[]    = L"LastActiveTab";
 
 // Timer & telemetry thresholds
 inline constexpr UINT_PTR kTelemetryTimerId     = 1;

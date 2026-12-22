@@ -96,6 +96,13 @@ Notice two classic Win32 bitmap gotchas handled here:
 | **Resource Defines** | `rc /DNDEBUG ...` | `windres -D NDEBUG ...` *(space after `-D`!)* |
 | **Defender Heuristics** | Cleanest for local unsigned builds | Unsigned `-mwindows` + static MinGW runtime may require a local `build\` exclusion in Windows Security |
 
+### 4. SemVer `package.json` & Versioned `build/vX.Y.Z/` Automation (`v1.1.0`)
+
+`package.json` serves as the single source of truth for app metadata and SemVer version (`MAJOR.MINOR.PATCH`). Running `scripts/build_release.ps1`:
+1. Reads (and optionally bumps via `-Bump patch|minor|major`) `version` in `package.json`.
+2. Automatically syncs `VER_MAJOR`/`VER_MINOR`/`VER_PATCH`/`VER_FILEVERSION_STR` in `resources/resource.h` and `project(NetSpeedTaskbar VERSION ...)` in `CMakeLists.txt`.
+3. Compiles all binaries directly into **`build/vX.Y.Z/`** and writes `build/vX.Y.Z/build-info.json` with git commit, timestamp, binary sizes, and test status.
+
 ---
 
 ## Pitfalls & "Why Not the Naive Way?"

@@ -243,7 +243,29 @@ void TestOffscreenDibRenderingAndCache() {
                 "Renderer_BackBufferReallocatedOnResize");
     ExpectEqInt(renderer.CurrentDpi(), 144, "Renderer_UpdatedDpiTo144");
 
-    // 4. Clean GDI teardown on Shutdown()
+    // 4. Premultiplied ARGB layered surface verification (alpha=1 Docked background = full-container hit-test!)
+    ctx.dpiScale    = 96;
+    ctx.systemTheme = SystemTheme::Dark;
+    ExpectTrue(renderer.RenderArgbSurface(88, 36, ctx, speeds, DisplayMode::Docked),
+               "RenderArgbSurface_DockedSuccess");
+    const uint32_t* argb = renderer.ArgbPixels();
+    ExpectTrue(argb != nullptr, "RenderArgbSurface_PixelsNonNull");
+    if (argb != nullptr) {
+        const uint8_t cornerAlpha = static_cast<uint8_t>((argb[0] >> 24) & 0xFFu);
+        ExpectEqInt(cornerAlpha,
+                    WidgetRenderer::kDockedHitTestAlpha,
+                    "RenderArgbSurface_DockedCornerHasHitTestAlpha1");
+
+        int highAlphaTextPixels = 0;
+        for (int i = 0; i < 88 * 36; ++i) {
+            if (((argb[i] >> 24) & 0xFFu) > 128u) {
+                ++highAlphaTextPixels;
+            }
+        }
+        ExpectTrue(highAlphaTextPixels > 40, "RenderArgbSurface_DockedTextPixelsHaveHighAlpha");
+    }
+
+    // 5. Clean GDI teardown on Shutdown()
     renderer.Shutdown();
     ExpectTrue(!renderer.HasFont(), "Renderer_ShutdownReleasesFont");
     ExpectTrue(!renderer.HasBackBuffer(), "Renderer_ShutdownReleasesBackBuffer");
