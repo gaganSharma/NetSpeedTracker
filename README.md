@@ -88,6 +88,7 @@ The standalone executables (`NetSpeedTaskbar.exe` and `netspeed-ctl.exe`) are ou
 
 ## Documentation
 
+- **[Codebase Learning Guide (8-Chapter Walkthrough)](docs/learn/README.md)** — In-depth C++17 & Win32 systems programming textbook walking through every module, code pattern, pitfall, and hands-on exercise.
 - **[User Guide & Troubleshooting](docs/USER_GUIDE.md)** — Display modes, right-click menu, HKCU Registry reference, clean uninstall, and FAQ.
 - **[CLI & Dashboard Reference (`netspeed-ctl`)](docs/CLI_REFERENCE.md)** — Subcommands, flags, JSON schema, TUI hotkeys, and inline command bar.
 - **[Technical Module & Testing Reference](docs/MODULES_REFERENCE.md)** — Runtime architecture diagram, C++17 module internals, VersionInfo packaging, and 216-assertion test suite.

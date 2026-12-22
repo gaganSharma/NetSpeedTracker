@@ -12,6 +12,7 @@ NetSpeedWidget/
 ├── Makefile                     # Direct MinGW / TDM-GCC build (mingw32-make)
 ├── README.md                    # Public GitHub repository README
 ├── docs/
+│   ├── learn/                   # 8-chapter in-depth C++17 & Win32 codebase learning guide
 │   ├── PROJECT_README.md        # This developer & project guide
 │   ├── USER_GUIDE.md            # End-user guide, Registry settings & troubleshooting
 │   ├── CLI_REFERENCE.md         # netspeed-ctl subcommands, TUI hotkeys & JSON schema
@@ -109,6 +110,7 @@ scripts\build_msvc.bat
 
 ## Additional Documentation
 
+- [learn/README.md](learn/README.md) — 8-chapter in-depth C++17 & Win32 codebase learning guide (code walkthroughs, diagrams, pitfalls, and exercises)
 - [USER_GUIDE.md](USER_GUIDE.md) — End-user manual, Registry schema, and troubleshooting
 - [CLI_REFERENCE.md](CLI_REFERENCE.md) — `netspeed-ctl` commands, TUI controls, and JSON output
 - [MODULES_REFERENCE.md](MODULES_REFERENCE.md) — Runtime architecture diagram and module internals
