@@ -17,10 +17,14 @@ Complete end-user documentation for running, configuring, and troubleshooting **
 
 ## 2. Launching & Single-Instance Behavior
 
-Run `NetSpeedTaskbar.exe` from any folder (e.g., `build\preview\NetSpeedTaskbar.exe` or a portable tools directory):
+Run the latest version automatically via `run_latest.bat` (which reads `version` from `package.json`, stops any older running instance, and launches `build\vX.Y.Z\NetSpeedTaskbar.exe`), or launch `NetSpeedTaskbar.exe` directly from any folder:
 
 ```powershell
-Start-Process .\NetSpeedTaskbar.exe
+# Recommended from the repository root (always launches the latest version in package.json)
+.\run_latest.bat
+
+# Or launch a specific versioned binary directly
+Start-Process .\build\v1.1.1\NetSpeedTaskbar.exe
 ```
 
 - **Single-Instance Guard**: `NetSpeedTaskbar` acquires a named mutex (`Local\NetSpeedTaskbar_SingleInstance`). Launching a second copy exits immediately without opening a duplicate widget.
@@ -101,7 +105,7 @@ If you want `NetSpeedTaskbar.exe` to start automatically when you sign in, use e
 
 1. **Startup Folder (`shell:startup`)** *(simplest)*:
    - Press `Win + R`, type `shell:startup`, and press **Enter**.
-   - Create a shortcut to `NetSpeedTaskbar.exe` inside that folder.
+   - Create a shortcut to `run_latest.bat` (automatically tracks future version bumps in `package.json`) or directly to `build\v1.1.1\NetSpeedTaskbar.exe`.
 
 2. **Task Scheduler** *(for delayed start or custom triggers)*:
    - Open **Task Scheduler** (`taskschd.msc`) → **Create Basic Task** → Trigger: **When I log on** → Action: **Start a program** → select `NetSpeedTaskbar.exe`.
@@ -136,11 +140,11 @@ Unsigned MinGW/TDM-GCC `-mwindows` binaries statically linked with `-static-libg
 - **Recommended**: Build with **MSVC** (`scripts\build_msvc.bat` or `cmake --preset msvc-release`), or add your local `build\` directory to **Windows Security → Virus & threat protection → Exclusions** during development.
 - Verify embedded metadata anytime via:
   ```powershell
-  (Get-Item .\build\preview\NetSpeedTaskbar.exe).VersionInfo | Format-List *
+  (Get-Item .\build\v1.1.1\NetSpeedTaskbar.exe).VersionInfo | Format-List *
   ```
 
 ### The widget did not launch when I double-clicked it
 Another instance of `NetSpeedTaskbar.exe` is likely already running (enforced by the single-instance mutex). Verify with:
 ```powershell
-.\build\preview\netspeed-ctl.exe status
+.\build\v1.1.1\netspeed-ctl.exe status
 ```

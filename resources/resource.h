@@ -3,13 +3,13 @@
 // Application version
 #define VER_MAJOR 1
 #define VER_MINOR 1
-#define VER_PATCH 0
+#define VER_PATCH 1
 #define VER_BUILD 0
 
 #define VER_FILEVERSION        VER_MAJOR,VER_MINOR,VER_PATCH,VER_BUILD
 #define VER_PRODUCTVERSION     VER_MAJOR,VER_MINOR,VER_PATCH,VER_BUILD
-#define VER_FILEVERSION_STR    "1.1.0.0"
-#define VER_PRODUCTVERSION_STR "1.1.0.0"
+#define VER_FILEVERSION_STR    "1.1.1.0"
+#define VER_PRODUCTVERSION_STR "1.1.1.0"
 
 // Shared Windows VersionInfo metadata
 #define VER_COMPANYNAME_STR    "Gagan Sharma"

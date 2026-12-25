@@ -114,16 +114,40 @@ bool AppController::AcquireSingleInstanceMutex() {
 - The `Local\` prefix scopes the mutex to the current user's logon session (so two different users logged into Fast User Switching can each run their own widget cleanly).
 - Note a classic Win32 subtlety: when a mutex already exists, `CreateMutexW` STILL returns a valid non-null `HANDLE`—you **must** check `GetLastError() == ERROR_ALREADY_EXISTS`, and immediately close the duplicate handle before exiting!
 
-### 4. Surviving `explorer.exe` Crashes (`sentinelHwnd_` + `OnWidgetDestroy`)
+### 4. Surviving `explorer.exe` Crashes & Intentional Mode Recreation (`WidgetDestroyAction` + `OnWidgetDestroy`)
 
-This is one of the most important real-world patterns in the entire codebase:
+A `WM_DESTROY` message on `windowState_.hwnd` can happen for **three** completely different reasons—so `AppController` classifies it with a pure, unit-testable helper:
 
+```cpp
+WidgetDestroyAction AppController::ClassifyWidgetDestroy(bool userRequestedExit,
+                                                         bool recreatingWidget) noexcept {
+    if (userRequestedExit) {
+        return WidgetDestroyAction::ExitApp;
+    }
+    if (recreatingWidget) {
+        return WidgetDestroyAction::IgnoreForRecreate;
+    }
+    return WidgetDestroyAction::RecoverExplorer;
+}
+```
+
+Inside `OnWidgetDestroy()`:
 ```cpp
 void AppController::OnWidgetDestroy() {
     StopTelemetryTimer();
+
+    const WidgetDestroyAction action = ClassifyWidgetDestroy(userRequestedExit_, recreatingWidget_);
+    if (action == WidgetDestroyAction::IgnoreForRecreate) {
+        // Intentional Floating <-> Docked HWND swap: keep the app and open flyout alive!
+        windowState_.hwnd                = nullptr;
+        windowState_.parentHwnd          = nullptr;
+        windowState_.isAttachedToTaskbar = false;
+        return;
+    }
+
     flyoutMenu_.Hide();
 
-    if (ShouldExitOnWidgetDestroy(userRequestedExit_)) {
+    if (action == WidgetDestroyAction::ExitApp) {
         // Clean user-requested shutdown (IDM_EXIT, WM_CLOSE, WM_ENDSESSION)
         StopRecoveryTimer();
         if (!windowState_.isAttachedToTaskbar) {
@@ -152,7 +176,44 @@ void AppController::OnWidgetDestroy() {
 **Why `sentinelHwnd_` must be a top-level `WS_POPUP` (NOT `HWND_MESSAGE`):**
 Windows' `HWND_BROADCAST` mechanism (used by `explorer.exe` to broadcast `RegisterWindowMessageW(L"TaskbarCreated")` and by the kernel for `WM_POWERBROADCAST`) **only delivers messages to top-level windows**, skipping both `WS_CHILD` windows and `HWND_MESSAGE` message-only windows! Creating `sentinelHwnd_` as a `0×0`, unshown `WS_POPUP` with `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` makes it completely invisible to the user and Alt+Tab while reliably catching every system broadcast.
 
-### 5. Pure Command Reducer & Diff-Checked Saves (`ReduceCommand` & `SaveConfigIfDirty`)
+### 5. Clean `HWND` Recreation on Floating ↔ Docked Switches
+
+When switching from **Floating (`WS_POPUP | WS_EX_LAYERED`)** to **Docked (`WS_CHILD` inside `Shell_TrayWnd`)** at runtime, mutating the live `HWND` in-place leaves DWM with a stale top-level `UpdateLayeredWindow` redirection sprite and stale top-level DWM attributes (`DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND`), causing the docked taskbar container to render **completely blank**.
+
+`AppController::RecreateWidgetWindowForMode()` solves this permanently by running the exact same clean initialization path as fresh startup:
+```cpp
+bool AppController::RecreateWidgetWindowForMode() {
+    if (userRequestedExit_ || instance_ == nullptr) {
+        return false;
+    }
+
+    StopTelemetryTimer();
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
+        recreatingWidget_ = true;
+        DestroyWindow(windowState_.hwnd); // OnWidgetDestroy sees IgnoreForRecreate
+        recreatingWidget_ = false;
+    }
+
+    if (!CreateWidgetWindow(instance_)) {
+        StartRecoveryTimer();
+        return false;
+    }
+
+    taskbarDocker_.RefreshTaskbarGeometry(displayContext_);
+    taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
+    renderer_.UpdateAppearance(
+        windowState_.hwnd, displayContext_.systemTheme, ResolveEffectiveMode(windowState_));
+    RenderWidget();
+
+    ShowWindow(windowState_.hwnd, SW_SHOWNOACTIVATE);
+    UpdateWindow(windowState_.hwnd);
+    StartTelemetryTimer();
+    return true;
+}
+```
+Notice how `recreatingWidget_` prevents `DestroyWindow` from triggering either app exit or explorer-crash recovery, and how `ApplyDisplayMode` attaches the brand-new hidden `HWND` *before* its very first `UpdateLayeredWindow` call!
+
+### 6. Pure Command Reducer & Diff-Checked Saves (`ReduceCommand` & `SaveConfigIfDirty`)
 
 By moving menu state transitions into `static CommandOutcome ReduceCommand(UINT commandId, model::UserConfiguration& config) noexcept`:
 - Clicking `Docked` while already `Docked` returns `configChanged = false` (zero wasted Registry writes or repaints).
@@ -165,7 +226,8 @@ By moving menu state transitions into `static CommandOutcome ReduceCommand(UINT 
 
 | Pitfall | What Goes Wrong | How `AppController` / `ConfigManager` Prevents It |
 | :--- | :--- | :--- |
-| **Unconditional `PostQuitMessage(0)` in `WM_DESTROY`** | Restarting `explorer.exe` silently kills `NetSpeedTaskbar.exe`. | Gates `PostQuitMessage(0)` on `ShouldExitOnWidgetDestroy(userRequestedExit_)` and recovers via `sentinelHwnd_`. |
+| **Unconditional `PostQuitMessage(0)` in `WM_DESTROY`** | Restarting `explorer.exe` (or recreating the widget on mode switch) silently kills `NetSpeedTaskbar.exe`. | Uses `ClassifyWidgetDestroy(userRequestedExit_, recreatingWidget_)` to separate exit, intentional mode recreation, and explorer recovery via `sentinelHwnd_`. |
+| **Reparenting an already-composited Floating `HWND` into `Shell_TrayWnd`** | DWM fails to migrate the live top-level `UpdateLayeredWindow` sprite across processes, leaving a blank taskbar box. | `RecreateWidgetWindowForMode()` destroys and recreates a fresh hidden `HWND` so `SetParent` runs before the first `UpdateLayeredWindow` call. |
 | **Forgetting `SetForegroundWindow` + `PostMessage(WM_NULL)` around `TrackPopupMenu`** | Clicking outside a taskbar popup menu fails to dismiss it (famous MSDN Q135788 bug!). | `OnContextMenu` calls `SetForegroundWindow(hwnd)` before `TrackPopupMenu` and `PostMessageW(hwnd, WM_NULL, 0, 0)` after. |
 | **Ignoring `WM_POWERBROADCAST`** | First tick after laptop resume can compute a corrupted rate if counters reset during sleep. | `sentinelHwnd_` catches `PBT_APMSUSPEND` / `PBT_APMRESUMEAUTOMATIC` and resets `TelemetryEngine`. |
 

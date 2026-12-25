@@ -1,6 +1,6 @@
 # NetSpeedTaskbar — Technical Module & Testing Reference
 
-Engineering reference for the implemented C++17 modules, runtime architecture, Win32 packaging, and 201-assertion test suite.
+Engineering reference for the implemented C++17 modules, runtime architecture, Win32 packaging, and 254-assertion test suite.
 For the original design specification, ERD, and Architecture Decision Records, see [NetSpeedTaskbar — Software Architecture & Design Document (SADD).md](NetSpeedTaskbar%20%E2%80%94%20Software%20Architecture%20%26%20Design%20Document%20%28SADD%29.md).
 
 ---
@@ -17,12 +17,13 @@ flowchart TD
     App --> Sentinel["CreateSentinelWindow<br/>(Hidden Top-Level WS_POPUP)"]
     App --> Widget["CreateWidgetWindow<br/>(WS_EX_LAYERED | WS_EX_TOOLWINDOW)"]
     Widget --> Docker["TaskbarDocker::ApplyDisplayMode<br/>(WS_CHILD Docked or WS_POPUP Floating)"]
-    Widget --> Renderer["WidgetRenderer::Initialize<br/>(DPI Font + LWA_COLORKEY/ALPHA + DWM)"]
+    Widget --> Renderer["WidgetRenderer::Initialize<br/>(DPI Font + 32-bit ARGB + DWM)"]
 
     Timer["WM_TIMER (1 Hz)"] --> Poll["TelemetryEngine::Update<br/>(GetIfTable2 + Per-LUID Deltas)"]
     Poll --> Sync["TaskbarDocker::SyncPosition<br/>(Change-Only SWP_NOACTIVATE)"]
-    Sync --> Paint["WM_PAINT -> WidgetRenderer::PaintToDc<br/>(Cached Back-Buffer + BitBlt)"]
+    Sync --> Paint["RenderWidget -> UpdateLayeredWindow<br/>(Premultiplied ARGB, alpha=1 Docked)"]
 
+    ModeSwitch["Floating <-> Docked Command"] --> RecreateMode["RecreateWidgetWindowForMode<br/>(Fresh HWND + ReanchorFlyout)"]
     Sentinel -->|"TaskbarCreated / 2s Recovery Timer"| Recover["RecreateWidgetAfterExplorerRestart"]
     Sentinel -->|"WM_POWERBROADCAST"| Reset["TelemetryEngine::Reset"]
     Sentinel -->|"WM_ENDSESSION"| Flush["SaveConfigIfDirty"]
@@ -50,7 +51,7 @@ flowchart TD
   - `ComputeClampedFloatingPosition(...)`: clamps Floating coordinates inside the nearest monitor's `rcWork`.
   - `HasGeometryChanged(...)`: prevents redundant `SetWindowPos` calls when the tray edge has not moved.
 - **Parenting & Recovery**:
-  - Follows MSDN `SetParent` / `GWL_STYLE` ordering (`WS_POPUP → WS_CHILD` before `SetParent(hwnd, shellTray)`; `SetParent(hwnd, nullptr)` before `WS_CHILD → WS_POPUP`), preserving `WS_EX_LAYERED | WS_EX_TOOLWINDOW`.
+  - Follows MSDN `SetParent` / `GWL_STYLE` ordering (`WS_POPUP → WS_CHILD` before `SetParent(hwnd, shellTray)`; `SetParent(hwnd, nullptr)` before `WS_CHILD → WS_POPUP`), and defensively hides the window + strips `WS_EX_LAYERED` before `SetParent` and re-applies `WS_EX_LAYERED` after `SetParent` so Win32/DWM allocates a fresh redirection surface.
   - Falls back automatically to Floating Mode if `Shell_TrayWnd` cannot be resolved (ADR-001).
   - Dynamically resolves `GetDpiForWindow` from `user32.dll` (MinGW/MSVC portable) and self-heals stale parents during `SyncPosition()`.
 
@@ -80,9 +81,10 @@ flowchart TD
   - Contains zero `CurrentVersion\Run` startup registration code; boot launch is left to the user via `shell:startup` or Task Scheduler.
 
 ### `AppController` (`include/netspeed/app/AppController.h`)
-- **Broadcast & Crash Resilience**:
+- **Broadcast, Mode-Switch & Crash Resilience**:
   - Owns both `sentinelHwnd_` (invisible top-level `WS_POPUP`) and `windowState_.hwnd`.
-  - Distinguishes user-initiated exits (`IDM_EXIT`, `WM_CLOSE`, `WM_ENDSESSION`) from explorer-induced child destruction (`ShouldExitOnWidgetDestroy`), surviving `explorer.exe` crashes and recreating/re-docking via `TaskbarCreated` + 2-second fallback timer.
+  - Classifies `WM_DESTROY` into three states via `ClassifyWidgetDestroy(userRequestedExit, recreatingWidget)` (`WidgetDestroyAction::ExitApp`, `IgnoreForRecreate`, `RecoverExplorer`): cleanly shuts down on user exit (`IDM_EXIT`, `WM_CLOSE`, `WM_ENDSESSION`), ignores intentional mode-switch teardown, and survives `explorer.exe` crashes by recreating/re-docking via `TaskbarCreated` + 2-second fallback timer.
+  - `RecreateWidgetWindowForMode()` destroys and recreates a fresh hidden widget `HWND` on **Floating ↔ Docked** transitions so Win32/DWM initializes a clean layered redirection surface (preventing blank docked containers caused by reparenting an already-composited top-level `WS_EX_LAYERED` window into `Shell_TrayWnd`), while `ReanchorFlyout()` smoothly moves an open Flyout Dashboard to the widget's new rect.
   - Handles `WM_POWERBROADCAST` (resets `TelemetryEngine`), `WM_QUERYENDSESSION`/`WM_ENDSESSION`, `WM_DPICHANGED`, `WM_DISPLAYCHANGE`, `WM_SETTINGCHANGE`, `WM_RBUTTONUP`, keyboard `WM_CONTEXTMENU`, and Floating-mode `WM_LBUTTONDOWN` drag + `WM_EXITSIZEMOVE` save.
 - **Pure Reducer**: `ReduceCommand(commandId, config)` and `ResolveEffectiveMode(windowState)` isolate state transitions from Win32 UI calls, and `SaveConfigIfDirty()` avoids redundant Registry writes.
 
@@ -98,7 +100,7 @@ flowchart TD
 
 | File | Purpose |
 | :--- | :--- |
-| `resources/resource.h` | Shared version numbers (`1.0.0.0`), `CompanyName`, `ProductName`, `LegalCopyright`, `Comments`, and context-menu command IDs (`IDM_*`). |
+| `resources/resource.h` | Shared version numbers (auto-synced from `package.json`, currently `1.1.1.0`), `CompanyName`, `ProductName`, `LegalCopyright`, `Comments`, and context-menu command IDs (`IDM_*`). |
 | `resources/NetSpeedTaskbar.manifest` | Declares `asInvoker` UAC execution level, Windows 10/11 OS compatibility GUID, and `PerMonitorV2` DPI awareness. |
 | `resources/NetSpeedTaskbar.rc` | Embeds `NetSpeedTaskbar.manifest` (`1 24`) and full `VS_VERSION_INFO` into `NetSpeedTaskbar.exe` (with automatic `VS_FF_DEBUG` in debug builds). |
 | `resources/netspeed-ctl.rc` | Embeds full `VS_VERSION_INFO` into `netspeed-ctl.exe`. |
@@ -107,7 +109,7 @@ flowchart TD
 
 ## 4. Testing Architecture (`tests/`)
 
-Zero-dependency C++17 test runner (`build\vX.Y.Z\netspeed_tests.exe`, also registered via CTest as `NetSpeedUnitTests`) executing **250 assertions** across 8 focused suites:
+Zero-dependency C++17 test runner (`build\vX.Y.Z\netspeed_tests.exe`, also registered via CTest as `NetSpeedUnitTests`) executing **254 assertions** across 8 focused suites:
 
 | Suite File | Assertions | Coverage Highlights |
 | :--- | :---: | :--- |
@@ -118,4 +120,4 @@ Zero-dependency C++17 test runner (`build\vX.Y.Z\netspeed_tests.exe`, also regis
 | `tests/test_flyout.cpp` | 31 | DPI scaling, bottom/top monitor work-area anchor clamping, Network & To-Do tab hit-testing (`Add+`, `✔`, checkbox toggle, delete), Light/Dark palettes, and 32-bit DIB rendering for both tabs. |
 | `tests/test_todo.cpp` | 21 | Whitespace trimming, empty rejection, top-insertion ordering, 300-char long-text & escaped-character serialization, disk save/load round-trip, toggle, delete, and `ClearCompleted`. |
 | `tests/test_config.cpp` | 15 | `Sanitize` clamping/enum normalization (including `LastActiveTab`) & negative coordinates, `Equals` diff detection, isolated PID-scoped HKCU round-trip tests with RAII `RegDeleteTreeW` cleanup. |
-| `tests/test_app.cpp` | 15 | `ReduceCommand` transitions & no-ops, `ResolveEffectiveMode`, `ShouldExitOnWidgetDestroy`, and live Win32 single-instance named-mutex mutual exclusion. |
+| `tests/test_app.cpp` | 19 | `ReduceCommand` transitions & no-ops, `ResolveEffectiveMode`, `ShouldExitOnWidgetDestroy`, `ClassifyWidgetDestroy` (exit vs. mode-switch recreate vs. explorer recovery), and live Win32 single-instance named-mutex mutual exclusion. |

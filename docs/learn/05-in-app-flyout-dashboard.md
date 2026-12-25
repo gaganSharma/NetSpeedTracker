@@ -186,12 +186,13 @@ Win32's built-in `DragDetect(hwnd, pt)` captures the mouse momentarily and watch
 
 ---
 
-## Upgrade Note (v1.1.0): Tabbed To-Do Dashboard & Subclassed Native `EDIT` Input
+## Upgrade Note (`v1.1.0`–`v1.1.1`): Tabbed To-Do Dashboard, Subclassed Native `EDIT` Input & Flyout Re-Anchoring
 
 In `v1.1.0`, `FlyoutMenu` expanded from a single Network panel into a **2-tab dashboard (`Network` | `To-Do`)** backed by `TodoStore` (`include/netspeed/todo/TodoStore.h` / `src/todo/TodoStore.cpp`):
 - **Persisted Last Active Tab**: Switching tabs updates `UserConfiguration::lastActiveTab` and saves `LastActiveTab` (`REG_DWORD`) to `HKCU\Software\NetSpeedTaskbar` so the next popup restores your active tab.
 - **Native Long-Text Input**: Clicking **`Add+`** reveals a child Win32 `EDIT` control (`ES_AUTOHSCROLL`, 1,024-char limit) subclassed via `EditSubclassProc` so `Enter` commits the task to the **top** of `TodoStore` (same as clicking **`✔`**) and `Esc` cancels without closing the flyout. `WM_CTLCOLOREDIT` styles the textbox to match Dark/Light themes seamlessly.
 - **Scrollable Checkbox List**: `ComputeTodoRows()` computes clipped row/checkbox/delete rects adjusted by `WM_MOUSEWHEEL`, rendering wrapped 2-line long task text and strikethrough fonts (`strikeFont_`) for completed items.
+- **Smooth Re-Anchoring on Mode Switch (`v1.1.1`)**: Clicking **Docked** or **Floating** inside the flyout invokes `AppController::ReanchorFlyout()` after recreating the widget `HWND`, immediately re-anchoring the open flyout above the widget's new taskbar or floating coordinates instead of leaving it stranded at the old location.
 
 ## Hands-On Exercises
 

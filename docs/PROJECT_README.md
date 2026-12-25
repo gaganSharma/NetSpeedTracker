@@ -8,6 +8,7 @@ For full architectural rationale, ERD, and ADRs, see [NetSpeedTaskbar — Softwa
 ```text
 NetSpeedWidget/
 ├── package.json                 # Single source of truth for app metadata, SemVer version & build scripts
+├── run_latest.bat               # Reads package.json, stops any older instance, and launches build/vX.Y.Z/
 ├── CMakeLists.txt               # CMake 3.20+ C++17 build (MSVC & MinGW, auto-synced version)
 ├── CMakePresets.json            # Release/Debug presets for MSVC and MinGW
 ├── Makefile                     # Direct MinGW / TDM-GCC build (mingw32-make)
@@ -17,7 +18,7 @@ NetSpeedWidget/
 │   ├── PROJECT_README.md        # This developer & project guide
 │   ├── USER_GUIDE.md            # End-user guide, Registry settings & troubleshooting
 │   ├── CLI_REFERENCE.md         # netspeed-ctl subcommands, TUI hotkeys & JSON schema
-│   ├── MODULES_REFERENCE.md     # Deep C++17 module internals & 250-assertion test suite
+│   ├── MODULES_REFERENCE.md     # Deep C++17 module internals & 254-assertion test suite
 │   └── NetSpeedTaskbar — Software Architecture & Design Document (SADD).md
 ├── include/netspeed/
 │   ├── core/
@@ -53,18 +54,18 @@ NetSpeedWidget/
 │   ├── build_release.ps1        # SemVer version sync + bump + versioned build/vX.Y.Z/ pipeline
 │   ├── build_mingw.ps1          # Direct MinGW / TDM-GCC PowerShell build (defaults to build/vX.Y.Z/)
 │   └── build_msvc.bat           # Direct MSVC x64 Release build (outputs to build/vX.Y.Z/msvc/)
-└── tests/                       # Zero-dependency C++17 unit tests (8 suites, 250 assertions)
+└── tests/                       # Zero-dependency C++17 unit tests (8 suites, 254 assertions)
 ```
 
 ## Module Map
 
 | Module | Header / Source | Responsibility |
 | :--- | :--- | :--- |
-| **AppController** | `include/netspeed/app/AppController.h` · `src/app/AppController.cpp` | Single-instance mutex (`Local\NetSpeedTaskbar_SingleInstance`), PerMonitorV2 DPI setup, Win32 message loop, `WM_TIMER` (1 Hz), context menu |
+| **AppController** | `include/netspeed/app/AppController.h` · `src/app/AppController.cpp` | Single-instance mutex (`Local\NetSpeedTaskbar_SingleInstance`), PerMonitorV2 DPI setup, Win32 message loop, `WM_TIMER` (1 Hz), clean `HWND` recreation on mode switch (`RecreateWidgetWindowForMode` / `WidgetDestroyAction`), context menu & flyout re-anchoring |
 | **ConfigManager** | `include/netspeed/config/ConfigManager.h` · `src/config/ConfigManager.cpp` | `HKCU\Software\NetSpeedTaskbar` `REG_DWORD` persistence (sanitization, RAII guards, reset) |
 | **TelemetryEngine** | `include/netspeed/telemetry/TelemetryEngine.h` · `src/telemetry/TelemetryEngine.cpp` | `GetIfTable2` polling, physical hardware NIC filtering, anomaly clamping (`elapsedSec > 5.0` or counter reset), unit formatting |
-| **TaskbarDocker** | `include/netspeed/taskbar/TaskbarDocker.h` · `src/taskbar/TaskbarDocker.cpp` | `Shell_TrayWnd` / `TrayNotifyWnd` geometry sync (`SWP_NOACTIVATE`), `WS_CHILD` / `WS_POPUP` switching, `TaskbarCreated` recovery |
-| **WidgetRenderer** | `include/netspeed/ui/WidgetRenderer.h` · `src/ui/WidgetRenderer.cpp` | DPI-scaled `ANTIALIASED_QUALITY` fonts, off-screen `BitBlt` double-buffering, `LWA_COLORKEY` (`RGB(1,1,1)`), Light/Dark palettes, DWM corners |
+| **TaskbarDocker** | `include/netspeed/taskbar/TaskbarDocker.h` · `src/taskbar/TaskbarDocker.cpp` | `Shell_TrayWnd` / `TrayNotifyWnd` geometry sync (`SWP_NOACTIVATE`), `WS_CHILD` / `WS_POPUP` switching with `WS_EX_LAYERED` reset around `SetParent`, `TaskbarCreated` recovery |
+| **WidgetRenderer** | `include/netspeed/ui/WidgetRenderer.h` · `src/ui/WidgetRenderer.cpp` | DPI-scaled `ANTIALIASED_QUALITY` fonts, cached 32-bit premultiplied ARGB `UpdateLayeredWindow` (`alpha = 1` Docked hit-testable background), `PaintToDc` fallback, Light/Dark palettes, DWM corners |
 | **FlyoutMenu** | `include/netspeed/ui/FlyoutMenu.h` · `src/ui/FlyoutMenu.cpp` | Native Win32/DWM tabbed flyout dashboard (Network live graph + To-Do checklist with `Add+` input) |
 | **TodoStore** | `include/netspeed/todo/TodoStore.h` · `src/todo/TodoStore.cpp` | Persistent UTF-8 To-Do store (`%LOCALAPPDATA%\NetSpeedTaskbar\todos.tsv`), top-insertion & lossless escaping |
 | **Data Model** | `include/netspeed/model/Types.h` | `UserConfiguration`, `WidgetWindowState`, `DisplayContext`, `NetworkAdapterInfo`, `AdapterReading`, `TelemetrySnapshot`, `FormattedSpeeds` |
@@ -87,6 +88,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -RunTests
 # Bump patch / minor / major in package.json, sync headers, and build into the new build/vX.Y.Z/
 powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Bump patch -RunTests
 powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Bump minor -RunTests
+
+# Launch the latest built version declared in package.json
+.\run_latest.bat
 ```
 
 ### Build Commands
@@ -123,7 +127,7 @@ scripts\build_msvc.bat
 
 ## Testing & Code Style
 
-- **Unit Tests**: Zero-dependency C++17 test runner (`tests/test_main.cpp`) covering 8 suites (**250 assertions**): `test_telemetry.cpp`, `test_cli.cpp`, `test_taskbar.cpp`, `test_renderer.cpp` (DIB + ARGB `alpha = 1` hit-test checks), `test_flyout.cpp` (Network & To-Do tabs, hit-testing, DIB checks), `test_todo.cpp` (top-insert, long text, disk round-trip), `test_config.cpp` (isolated HKCU round-trips + `LastActiveTab`), and `test_app.cpp` (command reducer & single-instance mutex). See [MODULES_REFERENCE.md](MODULES_REFERENCE.md#4-testing-architecture-tests) for details.
+- **Unit Tests**: Zero-dependency C++17 test runner (`tests/test_main.cpp`) covering 8 suites (**254 assertions**): `test_telemetry.cpp`, `test_cli.cpp`, `test_taskbar.cpp`, `test_renderer.cpp` (DIB + ARGB `alpha = 1` hit-test checks), `test_flyout.cpp` (Network & To-Do tabs, hit-testing, DIB checks), `test_todo.cpp` (top-insert, long text, disk round-trip), `test_config.cpp` (isolated HKCU round-trips + `LastActiveTab`), and `test_app.cpp` (command reducer, `ClassifyWidgetDestroy` lifecycle classification, & single-instance mutex). See [MODULES_REFERENCE.md](MODULES_REFERENCE.md#4-testing-architecture-tests) for details.
 - **Formatting**: Controlled by `.clang-format` (Google-based style, C++17, 4-space indent, 100-column limit).
 - **Warnings**: Keep builds warning-free under `/W4` (MSVC) and `-Wall -Wextra -Wpedantic` (MinGW/GCC).
 

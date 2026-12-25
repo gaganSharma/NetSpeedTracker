@@ -101,44 +101,69 @@ Inside `ComputeDockedGeometry`:
 2. **`std::max<int>(...)`**: Win32's `RECT::right` has type `LONG` (`long int` on MinGW x64), while `minScreenX` is `int`. Explicitly specifying `<int>` avoids C++ template argument deduction failure (`deduced conflicting types 'int' and 'long int'`).
 3. **Vertical Taskbars & Thin Taskbars**: When `taskbarHeight > taskbarWidth` (Windows 10 left/right taskbar), the `else` branch anchors the widget *above* `trayBounds.top` and clamps width to `taskbarWidth - 4`.
 
-### 3. MSDN `SetParent` + `GWL_STYLE` Ordering Rules
+### 3. MSDN `SetParent` + `GWL_STYLE` & `WS_EX_LAYERED` Reset Rules
 
-Microsoft's `SetParent` documentation warns of a critical ordering rule when changing a window between top-level (`WS_POPUP`) and child (`WS_CHILD`):
+Microsoft's `SetParent` documentation warns of a critical ordering rule when changing a window between top-level (`WS_POPUP`) and child (`WS_CHILD`)—and on Windows 10/11 there is an equally important **DWM layered-surface rule**: if a visible window already has `WS_EX_LAYERED` (with an active `UpdateLayeredWindow` sprite), reparenting it across processes into `Shell_TrayWnd` without tearing down `WS_EX_LAYERED` leaves the layered sprite orphaned/blank!
 
 **Attaching (`WS_POPUP` → `WS_CHILD` in `AttachToTaskbar`):**
 ```cpp
-    // 1. Switch WS_POPUP -> WS_CHILD BEFORE SetParent
+    // 1. Hide and clear WS_EX_LAYERED BEFORE cross-process SetParent so Win32/DWM tears down
+    //    any existing top-level layered redirection sprite cleanly.
+    if (IsWindowVisible(windowState.hwnd) != FALSE) {
+        ShowWindow(windowState.hwnd, SW_HIDE);
+    }
+    LONG_PTR exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
+    if ((exStyle & static_cast<LONG_PTR>(WS_EX_LAYERED)) != 0) {
+        SetWindowLongPtrW(
+            windowState.hwnd, GWL_EXSTYLE, exStyle & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+    }
+
+    // 2. Switch WS_POPUP -> WS_CHILD BEFORE SetParent (MSDN rule)
     LONG_PTR style = GetWindowLongPtrW(windowState.hwnd, GWL_STYLE);
     style          = (style & ~static_cast<LONG_PTR>(WS_POPUP)) |
                      static_cast<LONG_PTR>(WS_CHILD | WS_CLIPSIBLINGS);
     SetWindowLongPtrW(windowState.hwnd, GWL_STYLE, style);
-
-    // 2. Drop WS_EX_TOPMOST (invalid for child), keep WS_EX_LAYERED | WS_EX_TOOLWINDOW
-    LONG_PTR exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
-    exStyle          = (exStyle & ~static_cast<LONG_PTR>(WS_EX_TOPMOST)) |
-                       static_cast<LONG_PTR>(WS_EX_LAYERED | WS_EX_TOOLWINDOW);
-    SetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE, exStyle);
 
     // 3. Parent into Shell_TrayWnd and confirm attachment
     SetParent(windowState.hwnd, shellTray);
     if (GetParent(windowState.hwnd) != shellTray) {
         return false; // triggers ADR-001 Floating Mode fallback!
     }
+
+    // 4. Re-apply WS_EX_LAYERED AFTER SetParent so UpdateLayeredWindow binds a fresh child sprite
+    exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
+    exStyle = (exStyle & ~static_cast<LONG_PTR>(WS_EX_TOPMOST)) |
+              static_cast<LONG_PTR>(WS_EX_LAYERED | WS_EX_TOOLWINDOW);
+    SetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE, exStyle);
 ```
 
 **Detaching (`WS_CHILD` → `WS_POPUP` in `DetachToFloating`):**
 ```cpp
-    // 1. Detach from parent FIRST
-    SetParent(windowState.hwnd, nullptr);
+    // 1. Hide and strip WS_EX_LAYERED before detaching from Shell_TrayWnd
+    if (IsWindowVisible(windowState.hwnd) != FALSE) {
+        ShowWindow(windowState.hwnd, SW_HIDE);
+    }
+    LONG_PTR exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
+    if ((exStyle & static_cast<LONG_PTR>(WS_EX_LAYERED)) != 0) {
+        SetWindowLongPtrW(
+            windowState.hwnd, GWL_EXSTYLE, exStyle & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+    }
 
-    // 2. Switch WS_CHILD -> WS_POPUP AFTER SetParent(nullptr)
+    // 2. Detach from parent FIRST, then switch WS_CHILD -> WS_POPUP AFTER SetParent(nullptr)
+    SetParent(windowState.hwnd, nullptr);
     LONG_PTR style = GetWindowLongPtrW(windowState.hwnd, GWL_STYLE);
     style          = (style & ~static_cast<LONG_PTR>(WS_CHILD | WS_CLIPSIBLINGS)) |
                      static_cast<LONG_PTR>(WS_POPUP);
     SetWindowLongPtrW(windowState.hwnd, GWL_STYLE, style);
+
+    // 3. Re-apply WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST after becoming top-level
+    exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
+    exStyle |= static_cast<LONG_PTR>(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+    SetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE, exStyle);
 ```
 
 - Always follow `SetWindowLongPtrW(GWL_STYLE/GWL_EXSTYLE)` with `SetWindowPos(..., SWP_FRAMECHANGED | SWP_NOACTIVATE)` so Windows flushes its cached window-style frame data immediately without stealing keyboard focus!
+- On user-initiated **Floating ↔ Docked** toggles, `AppController::RecreateWidgetWindowForMode()` goes one step further (see [Chapter 6](06-registry-config-and-lifecycle.md#5-clean-hwnd-recreation-on-floating--docked-switches)) by creating a brand-new `HWND`, guaranteeing zero leftover DWM top-level attributes (`DWMWA_WINDOW_CORNER_PREFERENCE`).
 
 ### 4. Zero-Flicker `SyncPosition` & Stale-Parent Self-Healing
 
@@ -155,6 +180,7 @@ On every 1 Hz tick in Docked mode, `SyncPosition` runs two smart optimizations:
 | **Calling `SetWindowPos` without `SWP_NOACTIVATE`** | Every time a tray icon appears, the widget steals focus from your active app or minimizes fullscreen games! | Every `SetWindowPos` call passes `SWP_NOACTIVATE`. |
 | **Restoring raw saved `floatingPosX/Y`** | Unplugging a second monitor leaves the Floating pill stranded at `x = 2400` off-screen where you can never reach it. | `DetachToFloating` clamps coordinates into the nearest monitor's `MONITORINFO::rcWork` via `ComputeClampedFloatingPosition`. |
 | **Wrong `SetParent` / `WS_CHILD` order** | Leaves stale Z-order/activation state, causing ghost taskbar buttons or broken mouse clicks. | Strictly changes style before `SetParent(shellTray)` and after `SetParent(nullptr)`, followed by `SWP_FRAMECHANGED`. |
+| **Keeping `WS_EX_LAYERED` active across cross-process `SetParent`** | Reparenting a visible, `UpdateLayeredWindow`-backed top-level `WS_POPUP` into `Shell_TrayWnd` orphans its DWM layered sprite, leaving the docked taskbar container **completely blank**! | `TaskbarDocker` hides the window and strips `WS_EX_LAYERED` before `SetParent` (re-applying after), and `AppController::RecreateWidgetWindowForMode()` allocates a fresh `HWND` on every Floating ↔ Docked switch. |
 
 ---
 
