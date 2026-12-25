@@ -15,6 +15,13 @@
 
 namespace netspeed::app {
 
+// Classification of how OnWidgetDestroy should react to WM_DESTROY.
+enum class WidgetDestroyAction {
+    ExitApp,
+    IgnoreForRecreate,
+    RecoverExplorer
+};
+
 // Result of applying a context-menu command to UserConfiguration.
 struct CommandOutcome {
     bool configChanged = false;
@@ -47,7 +54,9 @@ public:
                                             model::UserConfiguration& config) noexcept;
     static model::DisplayMode ResolveEffectiveMode(
         const model::WidgetWindowState& state) noexcept;
-    static bool               ShouldExitOnWidgetDestroy(bool userRequestedExit) noexcept;
+    static bool                ShouldExitOnWidgetDestroy(bool userRequestedExit) noexcept;
+    static WidgetDestroyAction ClassifyWidgetDestroy(bool userRequestedExit,
+                                                     bool recreatingWidget) noexcept;
 
 private:
     bool RegisterWindowClasses(HINSTANCE instance) const;
@@ -60,7 +69,9 @@ private:
 
     void                SaveConfigIfDirty();
     void                RenderWidget();
+    bool                RecreateWidgetWindowForMode();
     bool                RecreateWidgetAfterExplorerRestart();
+    void                ReanchorFlyout();
     ui::FlyoutViewModel BuildFlyoutViewModel() const noexcept;
     void                ToggleFlyout();
     void                OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId);
@@ -95,6 +106,7 @@ private:
     HWND         sentinelHwnd_        = nullptr;
     UINT         taskbarCreatedMsg_   = 0;
     bool         userRequestedExit_   = false;
+    bool         recreatingWidget_    = false;
     uint64_t     lastTickTimestampMs_ = 0;
 
     model::UserConfiguration config_{};
