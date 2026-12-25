@@ -1,7 +1,7 @@
 {
   "name": "netspeed-taskbar",
   "displayName": "NetSpeedTaskbar",
-  "version": "1.1.1",
+  "version": "1.2.1",
   "description": "Zero-dependency native C++17 Win32 taskbar network speed monitor, To-Do flyout dashboard, and ANSI CLI command center.",
   "author": "Gagan Sharma",
   "copyright": "Copyright (C) 2026 Gagan Sharma",

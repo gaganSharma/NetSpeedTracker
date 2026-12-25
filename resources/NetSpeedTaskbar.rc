@@ -1,6 +1,9 @@
 #include <winver.h>
 #include "resource.h"
 
+// Application icon (File Explorer, taskbar, Alt+Tab, App Window title bar)
+IDI_APP_ICON ICON "NetSpeedTaskbar.ico"
+
 // Embed PerMonitorV2 + asInvoker application manifest (CREATEPROCESS_MANIFEST_RESOURCE_ID = 1, RT_MANIFEST = 24)
 1 24 "NetSpeedTaskbar.manifest"
 

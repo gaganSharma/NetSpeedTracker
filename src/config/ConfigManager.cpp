@@ -60,7 +60,16 @@ model::UserConfiguration ConfigManager::Sanitize(const model::UserConfiguration&
         clean.lastActiveTab = model::DashboardTab::Network;
     }
 
+    if (clean.dashboardMode != model::DashboardMode::Flyout &&
+        clean.dashboardMode != model::DashboardMode::AppWindow) {
+        clean.dashboardMode = model::DashboardMode::Flyout;
+    }
+
     clean.refreshIntervalMs = std::clamp(clean.refreshIntervalMs, kMinRefreshMs, kMaxRefreshMs);
+    clean.appWindowWidth    = std::clamp(
+        clean.appWindowWidth, constants::kMinAppWindowWidth, constants::kMaxAppWindowWidth);
+    clean.appWindowHeight = std::clamp(
+        clean.appWindowHeight, constants::kMinAppWindowHeight, constants::kMaxAppWindowHeight);
     return clean;
 }
 
@@ -68,7 +77,10 @@ bool ConfigManager::Equals(const model::UserConfiguration& a,
                            const model::UserConfiguration& b) noexcept {
     return a.displayMode == b.displayMode && a.speedUnit == b.speedUnit &&
            a.floatingPosX == b.floatingPosX && a.floatingPosY == b.floatingPosY &&
-           a.refreshIntervalMs == b.refreshIntervalMs && a.lastActiveTab == b.lastActiveTab;
+           a.refreshIntervalMs == b.refreshIntervalMs && a.lastActiveTab == b.lastActiveTab &&
+           a.dashboardMode == b.dashboardMode && a.appWindowX == b.appWindowX &&
+           a.appWindowY == b.appWindowY && a.appWindowWidth == b.appWindowWidth &&
+           a.appWindowHeight == b.appWindowHeight;
 }
 
 model::UserConfiguration ConfigManager::Load() const {
@@ -105,6 +117,23 @@ model::UserConfiguration ConfigManager::Load() const {
         config.lastActiveTab = (val == static_cast<DWORD>(model::DashboardTab::Todo))
                                    ? model::DashboardTab::Todo
                                    : model::DashboardTab::Network;
+    }
+    if (ReadDwordValue(guard.key, constants::kRegValDashboardMode, val)) {
+        config.dashboardMode = (val == static_cast<DWORD>(model::DashboardMode::AppWindow))
+                                   ? model::DashboardMode::AppWindow
+                                   : model::DashboardMode::Flyout;
+    }
+    if (ReadDwordValue(guard.key, constants::kRegValAppWindowX, val)) {
+        config.appWindowX = static_cast<int>(static_cast<int32_t>(val));
+    }
+    if (ReadDwordValue(guard.key, constants::kRegValAppWindowY, val)) {
+        config.appWindowY = static_cast<int>(static_cast<int32_t>(val));
+    }
+    if (ReadDwordValue(guard.key, constants::kRegValAppWindowWidth, val)) {
+        config.appWindowWidth = static_cast<int>(static_cast<int32_t>(val));
+    }
+    if (ReadDwordValue(guard.key, constants::kRegValAppWindowHeight, val)) {
+        config.appWindowHeight = static_cast<int>(static_cast<int32_t>(val));
     }
 
     return Sanitize(config);
@@ -147,6 +176,21 @@ bool ConfigManager::Save(const model::UserConfiguration& config) const {
     ok &= WriteDwordValue(guard.key,
                           constants::kRegValLastActiveTab,
                           static_cast<DWORD>(clean.lastActiveTab));
+    ok &= WriteDwordValue(guard.key,
+                          constants::kRegValDashboardMode,
+                          static_cast<DWORD>(clean.dashboardMode));
+    ok &= WriteDwordValue(guard.key,
+                          constants::kRegValAppWindowX,
+                          static_cast<DWORD>(static_cast<int32_t>(clean.appWindowX)));
+    ok &= WriteDwordValue(guard.key,
+                          constants::kRegValAppWindowY,
+                          static_cast<DWORD>(static_cast<int32_t>(clean.appWindowY)));
+    ok &= WriteDwordValue(guard.key,
+                          constants::kRegValAppWindowWidth,
+                          static_cast<DWORD>(static_cast<int32_t>(clean.appWindowWidth)));
+    ok &= WriteDwordValue(guard.key,
+                          constants::kRegValAppWindowHeight,
+                          static_cast<DWORD>(static_cast<int32_t>(clean.appWindowHeight)));
 
     return ok;
 }

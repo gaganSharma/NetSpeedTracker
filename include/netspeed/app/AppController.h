@@ -24,10 +24,11 @@ enum class WidgetDestroyAction {
 
 // Result of applying a context-menu command to UserConfiguration.
 struct CommandOutcome {
-    bool configChanged = false;
-    bool modeChanged   = false;
-    bool unitChanged   = false;
-    bool requestExit   = false;
+    bool configChanged        = false;
+    bool modeChanged          = false;
+    bool unitChanged          = false;
+    bool dashboardModeChanged = false;
+    bool requestExit          = false;
 };
 
 // Top-level application coordinator: enforces single-instance mutex, configures DPI awareness,
@@ -73,9 +74,12 @@ private:
     bool                RecreateWidgetAfterExplorerRestart();
     void                ReanchorFlyout();
     ui::FlyoutViewModel BuildFlyoutViewModel() const noexcept;
+    ui::AppWindowBounds BuildAppWindowBounds() const noexcept;
+    void                OpenDashboard();
     void                ToggleFlyout();
     void                OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId);
     void                OnTodoAdded(const std::wstring& taskText);
+    void                OnAppWindowBoundsChanged(int x, int y, int width, int height);
 
     void OnTimerTick();
     void OnPaint();

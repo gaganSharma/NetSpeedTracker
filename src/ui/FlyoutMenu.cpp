@@ -2,6 +2,7 @@
 
 #include "netspeed/core/Constants.h"
 #include "netspeed/telemetry/TelemetryEngine.h"
+#include "resource.h"
 
 #include <algorithm>
 #include <cmath>
@@ -119,17 +120,36 @@ FlyoutMenu::~FlyoutMenu() {
     Shutdown();
 }
 
-bool FlyoutMenu::Initialize(HINSTANCE       instance,
-                            ActionCallback  onAction,
-                            TodoAddCallback onTodoAdd) {
-    onAction_  = std::move(onAction);
-    onTodoAdd_ = std::move(onTodoAdd);
+bool FlyoutMenu::Initialize(HINSTANCE             instance,
+                            ActionCallback        onAction,
+                            TodoAddCallback       onTodoAdd,
+                            BoundsChangedCallback onBoundsChanged,
+                            model::DashboardMode  initialMode) {
+    instance_        = instance;
+    onAction_        = std::move(onAction);
+    onTodoAdd_       = std::move(onTodoAdd);
+    onBoundsChanged_ = std::move(onBoundsChanged);
+
+    auto* appIconBig = static_cast<HICON>(LoadImageW(instance,
+                                                     MAKEINTRESOURCEW(IDI_APP_ICON),
+                                                     IMAGE_ICON,
+                                                     GetSystemMetrics(SM_CXICON),
+                                                     GetSystemMetrics(SM_CYICON),
+                                                     LR_SHARED));
+    auto* appIconSmall = static_cast<HICON>(LoadImageW(instance,
+                                                       MAKEINTRESOURCEW(IDI_APP_ICON),
+                                                       IMAGE_ICON,
+                                                       GetSystemMetrics(SM_CXSMICON),
+                                                       GetSystemMetrics(SM_CYSMICON),
+                                                       LR_SHARED));
 
     WNDCLASSEXW wc{};
     wc.cbSize        = sizeof(WNDCLASSEXW);
     wc.style         = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc   = &FlyoutMenu::StaticWndProc;
     wc.hInstance     = instance;
+    wc.hIcon         = appIconBig;
+    wc.hIconSm       = appIconSmall;
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = constants::kFlyoutWindowClassName;
 
@@ -137,21 +157,68 @@ bool FlyoutMenu::Initialize(HINSTANCE       instance,
         return false;
     }
 
-    const FlyoutSize size = ComputeScaledSize(constants::kBaseDpi);
-    hwnd_                 = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-                                            constants::kFlyoutWindowClassName,
-                                            L"NetSpeedTaskbar Flyout",
-                                            WS_POPUP | WS_CLIPCHILDREN,
-                                            0,
-                                            0,
-                                            size.width,
-                                            size.height,
-                                            nullptr,
-                                            nullptr,
-                                            instance,
-                                            this);
+    return CreateHostWindow(initialMode);
+}
+
+bool FlyoutMenu::CreateHostWindow(model::DashboardMode mode) {
+    if (instance_ == nullptr) {
+        return false;
+    }
+
+    if (windowMode_ == model::DashboardMode::AppWindow) {
+        NotifyAppWindowBounds();
+    }
+    DestroyHostWindow();
+
+    const bool  isAppWindow = (mode == model::DashboardMode::AppWindow);
+    const DWORD exStyle =
+        isAppWindow ? WS_EX_APPWINDOW : (WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+    const DWORD style =
+        isAppWindow ? (WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN) : (WS_POPUP | WS_CLIPCHILDREN);
+    const wchar_t* title =
+        isAppWindow ? L"NetSpeedTaskbar \x2014 Dashboard" : L"NetSpeedTaskbar Flyout";
+
+    const FlyoutSize size = isAppWindow
+                                ? FlyoutSize{constants::kDefaultAppWindowWidth,
+                                             constants::kDefaultAppWindowHeight}
+                                : ComputeScaledSize(constants::kBaseDpi);
+
+    windowMode_ = mode;
+    hwnd_       = CreateWindowExW(exStyle,
+                                  constants::kFlyoutWindowClassName,
+                                  title,
+                                  style,
+                                  0,
+                                  0,
+                                  size.width,
+                                  size.height,
+                                  nullptr,
+                                  nullptr,
+                                  instance_,
+                                  this);
     if (hwnd_ == nullptr) {
         return false;
+    }
+
+    if (isAppWindow) {
+        auto* iconBig = static_cast<HICON>(LoadImageW(instance_,
+                                                      MAKEINTRESOURCEW(IDI_APP_ICON),
+                                                      IMAGE_ICON,
+                                                      GetSystemMetrics(SM_CXICON),
+                                                      GetSystemMetrics(SM_CYICON),
+                                                      LR_SHARED));
+        auto* iconSmall = static_cast<HICON>(LoadImageW(instance_,
+                                                        MAKEINTRESOURCEW(IDI_APP_ICON),
+                                                        IMAGE_ICON,
+                                                        GetSystemMetrics(SM_CXSMICON),
+                                                        GetSystemMetrics(SM_CYSMICON),
+                                                        LR_SHARED));
+        if (iconBig != nullptr) {
+            SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(iconBig));
+        }
+        if (iconSmall != nullptr) {
+            SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(iconSmall));
+        }
     }
 
     // Native single-line EDIT control with ES_AUTOHSCROLL for smoothly editing long task text.
@@ -165,7 +232,7 @@ bool FlyoutMenu::Initialize(HINSTANCE       instance,
                                 22,
                                 hwnd_,
                                 nullptr,
-                                instance,
+                                instance_,
                                 nullptr);
     if (editHwnd_ != nullptr) {
         SendMessageW(editHwnd_, EM_SETLIMITTEXT, static_cast<WPARAM>(kMaxTodoChars), 0);
@@ -174,13 +241,16 @@ bool FlyoutMenu::Initialize(HINSTANCE       instance,
             SetWindowLongPtrW(editHwnd_,
                               GWLP_WNDPROC,
                               reinterpret_cast<LONG_PTR>(&FlyoutMenu::EditSubclassProc)));
+        if (smallFont_ != nullptr) {
+            SendMessageW(editHwnd_, WM_SETFONT, reinterpret_cast<WPARAM>(smallFont_), TRUE);
+        }
     }
 
     return true;
 }
 
-void FlyoutMenu::Shutdown() noexcept {
-    visible_ = false;
+void FlyoutMenu::DestroyHostWindow() noexcept {
+    trackingMouse_ = false;
     if (editHwnd_ != nullptr && IsWindow(editHwnd_) && origEditProc_ != nullptr) {
         SetWindowLongPtrW(editHwnd_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(origEditProc_));
         origEditProc_ = nullptr;
@@ -190,13 +260,28 @@ void FlyoutMenu::Shutdown() noexcept {
         DestroyWindow(hwnd_);
     }
     hwnd_ = nullptr;
+}
+
+void FlyoutMenu::Shutdown() noexcept {
+    visible_ = false;
+    DestroyHostWindow();
     DestroyInputBrush();
     DestroyFonts();
 }
 
 bool FlyoutMenu::ShowAnchored(const RECT& widgetScreenRect, const FlyoutViewModel& viewModel) {
-    if (hwnd_ == nullptr || !IsWindow(hwnd_)) {
-        return false;
+    FlyoutViewModel flyoutVm = viewModel;
+    flyoutVm.dashboardMode   = model::DashboardMode::Flyout;
+    return ShowForMode(widgetScreenRect, flyoutVm, AppWindowBounds{});
+}
+
+bool FlyoutMenu::ShowForMode(const RECT&            widgetScreenRect,
+                             const FlyoutViewModel& viewModel,
+                             const AppWindowBounds& savedAppBounds) {
+    if (hwnd_ == nullptr || !IsWindow(hwnd_) || windowMode_ != viewModel.dashboardMode) {
+        if (!CreateHostWindow(viewModel.dashboardMode)) {
+            return false;
+        }
     }
 
     viewModel_            = viewModel;
@@ -204,17 +289,19 @@ bool FlyoutMenu::ShowAnchored(const RECT& widgetScreenRect, const FlyoutViewMode
     viewModel_.addingTodo = false;
     viewModel_.todoScroll = 0;
 
-    const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
-    const FlyoutSize size = ComputeScaledSize(dpi);
-    layout_               = ComputeLayout(size.width, size.height, dpi, viewModel_.addingTodo);
-
+    const int dpi = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
     EnsureFonts(dpi);
     ApplyDwmAppearance(viewModel_.theme);
-    SyncEditControlVisibility();
 
     RECT     workArea{0, 0, 1920, 1040};
     POINT    anchorRef{(widgetScreenRect.left + widgetScreenRect.right) / 2,
                        (widgetScreenRect.top + widgetScreenRect.bottom) / 2};
+    if (viewModel_.dashboardMode == model::DashboardMode::AppWindow &&
+        savedAppBounds.x != constants::kUnsetWindowCoord &&
+        savedAppBounds.y != constants::kUnsetWindowCoord) {
+        anchorRef = POINT{savedAppBounds.x, savedAppBounds.y};
+    }
+
     HMONITOR monitor = MonitorFromPoint(anchorRef, MONITOR_DEFAULTTONEAREST);
     if (monitor != nullptr) {
         MONITORINFO mi{};
@@ -224,9 +311,27 @@ bool FlyoutMenu::ShowAnchored(const RECT& widgetScreenRect, const FlyoutViewMode
         }
     }
 
-    const POINT pos = ComputeAnchorPosition(widgetScreenRect, workArea, size.width, size.height, dpi);
+    if (viewModel_.dashboardMode == model::DashboardMode::AppWindow) {
+        const RECT appRect = ComputeAppWindowRect(savedAppBounds, workArea, dpi);
+        SetWindowPos(hwnd_,
+                     HWND_NOTOPMOST,
+                     appRect.left,
+                     appRect.top,
+                     appRect.right - appRect.left,
+                     appRect.bottom - appRect.top,
+                     SWP_SHOWWINDOW);
+        if (IsIconic(hwnd_) != FALSE) {
+            ShowWindow(hwnd_, SW_RESTORE);
+        }
+    } else {
+        const FlyoutSize size = ComputeScaledSize(dpi);
+        const POINT      pos =
+            ComputeAnchorPosition(widgetScreenRect, workArea, size.width, size.height, dpi);
+        SetWindowPos(hwnd_, HWND_TOPMOST, pos.x, pos.y, size.width, size.height, SWP_SHOWWINDOW);
+    }
 
-    SetWindowPos(hwnd_, HWND_TOPMOST, pos.x, pos.y, size.width, size.height, SWP_SHOWWINDOW);
+    RecalculateLayoutFromClient();
+    SyncEditControlVisibility();
     SetForegroundWindow(hwnd_);
     visible_ = true;
     InvalidateRect(hwnd_, nullptr, FALSE);
@@ -267,10 +372,6 @@ void FlyoutMenu::UpdateState(const FlyoutViewModel& viewModel) {
         return;
     }
 
-    const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
-    const FlyoutSize size = ComputeScaledSize(dpi);
-    layout_               = ComputeLayout(size.width, size.height, dpi, viewModel_.addingTodo);
-
     if (viewModel_.theme != prevTheme) {
         ApplyDwmAppearance(viewModel_.theme);
     }
@@ -278,6 +379,7 @@ void FlyoutMenu::UpdateState(const FlyoutViewModel& viewModel) {
         EnsureFonts(viewModel_.dpiScale);
     }
 
+    RecalculateLayoutFromClient();
     SyncEditControlVisibility();
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -296,6 +398,37 @@ bool FlyoutMenu::WasJustDismissed(uint64_t withinMs) const noexcept {
 
 HWND FlyoutMenu::GetHwnd() const noexcept {
     return hwnd_;
+}
+
+model::DashboardMode FlyoutMenu::CurrentMode() const noexcept {
+    return windowMode_;
+}
+
+RECT FlyoutMenu::ComputeAppWindowRect(const AppWindowBounds& desired,
+                                      const RECT&            workArea,
+                                      int                    dpi) noexcept {
+    const int minW  = ScaleByDpi(constants::kMinAppWindowWidth, dpi);
+    const int minH  = ScaleByDpi(constants::kMinAppWindowHeight, dpi);
+    const int workW = std::max<int>(workArea.right - workArea.left, minW);
+    const int workH = std::max<int>(workArea.bottom - workArea.top, minH);
+
+    const bool unset = (desired.x == constants::kUnsetWindowCoord ||
+                        desired.y == constants::kUnsetWindowCoord);
+
+    int w = unset ? ScaleByDpi(desired.width, dpi) : desired.width;
+    int h = unset ? ScaleByDpi(desired.height, dpi) : desired.height;
+    w     = std::clamp<int>(w, minW, workW);
+    h     = std::clamp<int>(h, minH, workH);
+
+    int x = unset ? (workArea.left + (workW - w) / 2) : desired.x;
+    int y = unset ? (workArea.top + (workH - h) / 2) : desired.y;
+
+    const int maxX = std::max<int>(workArea.left, workArea.right - w);
+    const int maxY = std::max<int>(workArea.top, workArea.bottom - h);
+    x              = std::clamp<int>(x, workArea.left, maxX);
+    y              = std::clamp<int>(y, workArea.top, maxY);
+
+    return RECT{x, y, x + w, y + h};
 }
 
 FlyoutSize FlyoutMenu::ComputeScaledSize(int dpi) noexcept {
@@ -337,10 +470,12 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int width, int height, int dpi, bool addi
     const int gap   = ScaleByDpi(8, dpi);
     const int inner = std::max(width - 2 * pad, 60);
 
-    // 1. Header bar
-    const int headerH = ScaleByDpi(22, dpi);
-    int       y       = pad;
-    layout.headerRect = {pad, y, width - pad, y + headerH};
+    // 1. Header bar: title + uptime on left, Flyout <-> Window switch button on right
+    const int headerH    = ScaleByDpi(24, dpi);
+    const int switchW    = ScaleByDpi(74, dpi);
+    int       y          = pad;
+    layout.modeSwitchBtn = {width - pad - switchW, y, width - pad, y + headerH};
+    layout.headerRect    = {pad, y, std::max<int>(pad + 20, layout.modeSwitchBtn.left - gap), y + headerH};
     y += headerH + ScaleByDpi(6, dpi);
 
     // 2. Top Tab Bar: [ Network | To-Do ]
@@ -356,17 +491,21 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int width, int height, int dpi, bool addi
     const int exitW      = ScaleByDpi(74, dpi);
     layout.exitBtn       = {width - pad - exitW, footerTop, width - pad, footerTop + footerH};
 
-    // --- Network Tab Layout ---
+    // --- Network Tab Layout (responsive vertical graph expansion for App Window mode) ---
     {
-        int ny = contentTop;
+        int       ny        = contentTop;
         const int cardW     = (inner - gap) / 2;
         const int cardH     = ScaleByDpi(68, dpi);
         layout.downloadCard = {pad, ny, pad + cardW, ny + cardH};
         layout.uploadCard   = {pad + cardW + gap, ny, width - pad, ny + cardH};
         ny += cardH + gap;
 
-        const int graphH     = ScaleByDpi(66, dpi);
-        layout.graphCard     = {pad, ny, width - pad, ny + graphH};
+        const int btnH        = ScaleByDpi(28, dpi);
+        const int minGraphH   = ScaleByDpi(60, dpi);
+        const int controlsTop = std::max(ny + minGraphH + gap, footerTop - gap - btnH);
+        const int graphBottom = std::max(ny + minGraphH, controlsTop - gap);
+
+        layout.graphCard     = {pad, ny, width - pad, graphBottom};
         const int plotPadX   = ScaleByDpi(8, dpi);
         const int plotPadT   = ScaleByDpi(18, dpi);
         const int plotPadB   = ScaleByDpi(6, dpi);
@@ -374,20 +513,18 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int width, int height, int dpi, bool addi
                                 layout.graphCard.top + plotPadT,
                                 layout.graphCard.right - plotPadX,
                                 layout.graphCard.bottom - plotPadB};
-        ny += graphH + gap;
 
-        const int btnH         = ScaleByDpi(28, dpi);
         const int groupGap     = ScaleByDpi(8, dpi);
         const int groupW       = (inner - groupGap) / 2;
         const int halfGrp      = (groupW - 2) / 2;
-        layout.modeDockedBtn   = {pad, ny, pad + halfGrp, ny + btnH};
-        layout.modeFloatingBtn = {pad + halfGrp + 2, ny, pad + groupW, ny + btnH};
+        layout.modeDockedBtn   = {pad, controlsTop, pad + halfGrp, controlsTop + btnH};
+        layout.modeFloatingBtn = {pad + halfGrp + 2, controlsTop, pad + groupW, controlsTop + btnH};
 
         const int rightGroupX = pad + groupW + groupGap;
         const int rightGroupW = (width - pad) - rightGroupX;
         const int rightHalf   = (rightGroupW - 2) / 2;
-        layout.unitBytesBtn   = {rightGroupX, ny, rightGroupX + rightHalf, ny + btnH};
-        layout.unitBitsBtn    = {rightGroupX + rightHalf + 2, ny, width - pad, ny + btnH};
+        layout.unitBytesBtn   = {rightGroupX, controlsTop, rightGroupX + rightHalf, controlsTop + btnH};
+        layout.unitBitsBtn    = {rightGroupX + rightHalf + 2, controlsTop, width - pad, controlsTop + btnH};
 
         layout.resetBtn = {pad, footerTop, width - pad - exitW - gap, footerTop + footerH};
     }
@@ -493,6 +630,9 @@ FlyoutHitResult FlyoutMenu::HitTest(int                              x,
                                     bool                             addingTodo,
                                     const FlyoutLayout&              layout,
                                     const std::vector<TodoRowRects>& todoRows) noexcept {
+    if (PointInRect(x, y, layout.modeSwitchBtn)) {
+        return {FlyoutAction::ToggleDashboardMode, 0};
+    }
     if (PointInRect(x, y, layout.tabNetworkBtn)) {
         return {FlyoutAction::SelectTabNetwork, 0};
     }
@@ -599,15 +739,17 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
     const int           radius = ScaleByDpi(8, dpi);
     const int           btnRad = ScaleByDpi(6, dpi);
 
-    // Background & outer border
+    // Background & outer border (Flyout draws crisp 1px border; AppWindow uses native DWM frame)
     const RECT fullRect{0, 0, width, height};
     HBRUSH     bgBrush = CreateSolidBrush(pal.background);
     FillRect(memDc, &fullRect, bgBrush);
     DeleteObject(bgBrush);
 
-    HBRUSH borderBrush = CreateSolidBrush(pal.windowBorder);
-    FrameRect(memDc, &fullRect, borderBrush);
-    DeleteObject(borderBrush);
+    if (viewModel.dashboardMode == model::DashboardMode::Flyout) {
+        HBRUSH borderBrush = CreateSolidBrush(pal.windowBorder);
+        FrameRect(memDc, &fullRect, borderBrush);
+        DeleteObject(borderBrush);
+    }
 
     SetBkMode(memDc, TRANSPARENT);
     HGDIOBJ oldFont = SelectObject(memDc, titleFont_);
@@ -628,7 +770,7 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
         }
     }
 
-    // 1. Header: title on left, uptime on right
+    // 1. Header: title on left, uptime on right, and Flyout <-> AppWindow mode switch button
     {
         RECT leftRect = layout.headerRect;
         SetTextColor(memDc, pal.textPrimary);
@@ -680,6 +822,15 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                   &textRect,
                   DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     };
+
+    const std::wstring switchLabel =
+        (viewModel.dashboardMode == model::DashboardMode::AppWindow) ? L"\x2199 Flyout"
+                                                                     : L"\x2197 Window";
+    drawButton(layout.modeSwitchBtn,
+               switchLabel,
+               false,
+               viewModel.hovered.action == FlyoutAction::ToggleDashboardMode,
+               false);
 
     // 2. Top Tab Bar: [ Network | To-Do ]
     const std::wstring todoTabLabel =
@@ -1101,11 +1252,42 @@ void FlyoutMenu::SyncEditControlVisibility() {
     }
 }
 
+void FlyoutMenu::RecalculateLayoutFromClient() {
+    const int dpi = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+    int       w   = 0;
+    int       h   = 0;
+    if (hwnd_ != nullptr && IsWindow(hwnd_)) {
+        RECT rc{};
+        if (GetClientRect(hwnd_, &rc) && rc.right > rc.left && rc.bottom > rc.top) {
+            w = rc.right - rc.left;
+            h = rc.bottom - rc.top;
+        }
+    }
+    if (w <= 0 || h <= 0) {
+        const FlyoutSize fallback = ComputeScaledSize(dpi);
+        w                         = fallback.width;
+        h                         = fallback.height;
+    }
+    layout_ = ComputeLayout(w, h, dpi, viewModel_.addingTodo);
+}
+
+void FlyoutMenu::NotifyAppWindowBounds() {
+    if (windowMode_ != model::DashboardMode::AppWindow || hwnd_ == nullptr || !IsWindow(hwnd_) ||
+        !onBoundsChanged_) {
+        return;
+    }
+    if (IsIconic(hwnd_) != FALSE || IsZoomed(hwnd_) != FALSE) {
+        return;
+    }
+    RECT rc{};
+    if (GetWindowRect(hwnd_, &rc) && rc.right > rc.left && rc.bottom > rc.top) {
+        onBoundsChanged_(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top);
+    }
+}
+
 void FlyoutMenu::BeginTodoInput() {
     viewModel_.addingTodo = true;
-    const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
-    const FlyoutSize size = ComputeScaledSize(dpi);
-    layout_               = ComputeLayout(size.width, size.height, dpi, true);
+    RecalculateLayoutFromClient();
     SyncEditControlVisibility();
 
     if (editHwnd_ != nullptr && IsWindow(editHwnd_)) {
@@ -1136,9 +1318,7 @@ void FlyoutMenu::CommitTodoInput() {
     viewModel_.addingTodo      = false;
     viewModel_.todoScroll      = 0;
 
-    const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
-    const FlyoutSize size = ComputeScaledSize(dpi);
-    layout_               = ComputeLayout(size.width, size.height, dpi, false);
+    RecalculateLayoutFromClient();
     SyncEditControlVisibility();
 
     if (hwnd_ != nullptr && IsWindow(hwnd_)) {
@@ -1164,9 +1344,7 @@ void FlyoutMenu::CancelTodoInput() {
         SetWindowTextW(editHwnd_, L"");
     }
 
-    const int        dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
-    const FlyoutSize size = ComputeScaledSize(dpi);
-    layout_               = ComputeLayout(size.width, size.height, dpi, false);
+    RecalculateLayoutFromClient();
     SyncEditControlVisibility();
 
     if (hwnd_ != nullptr && IsWindow(hwnd_)) {
@@ -1348,16 +1526,79 @@ LRESULT FlyoutMenu::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
             if (wParam == VK_ESCAPE) {
                 if (viewModel_.addingTodo) {
                     CancelTodoInput();
-                } else {
+                } else if (windowMode_ == model::DashboardMode::Flyout) {
                     Hide();
                 }
                 return 0;
             }
             break;
 
+        case WM_GETMINMAXINFO:
+            if (windowMode_ == model::DashboardMode::AppWindow) {
+                auto*     mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+                const int dpi =
+                    (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+                mmi->ptMinTrackSize.x = ScaleByDpi(constants::kMinAppWindowWidth, dpi);
+                mmi->ptMinTrackSize.y = ScaleByDpi(constants::kMinAppWindowHeight, dpi);
+                return 0;
+            }
+            break;
+
+        case WM_SIZE:
+            if (wParam != SIZE_MINIMIZED) {
+                const int clientW = LOWORD(lParam);
+                const int clientH = HIWORD(lParam);
+                if (clientW > 0 && clientH > 0) {
+                    const int dpi =
+                        (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+                    layout_ = ComputeLayout(clientW, clientH, dpi, viewModel_.addingTodo);
+                    SyncEditControlVisibility();
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                }
+            }
+            return 0;
+
+        case WM_EXITSIZEMOVE:
+            if (windowMode_ == model::DashboardMode::AppWindow) {
+                NotifyAppWindowBounds();
+                return 0;
+            }
+            break;
+
+        case WM_DPICHANGED: {
+            const int newDpi = HIWORD(wParam);
+            if (newDpi > 0) {
+                viewModel_.dpiScale = newDpi;
+                EnsureFonts(newDpi);
+                const auto* suggested = reinterpret_cast<const RECT*>(lParam);
+                if (windowMode_ == model::DashboardMode::AppWindow && suggested != nullptr) {
+                    SetWindowPos(hwnd,
+                                 nullptr,
+                                 suggested->left,
+                                 suggested->top,
+                                 suggested->right - suggested->left,
+                                 suggested->bottom - suggested->top,
+                                 SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                RecalculateLayoutFromClient();
+                SyncEditControlVisibility();
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            return 0;
+        }
+
+        case WM_CLOSE:
+            // Closing the App Window via 'X' hides the dashboard while keeping the widget alive.
+            if (windowMode_ == model::DashboardMode::AppWindow) {
+                NotifyAppWindowBounds();
+                Hide();
+                return 0;
+            }
+            break;
+
         case WM_ACTIVATE:
-            // Auto-dismiss when the user clicks anywhere outside the flyout (ignoring child edit).
-            if (LOWORD(wParam) == WA_INACTIVE) {
+            // Auto-dismiss on click-outside ONLY in compact Flyout mode; App Window stays open.
+            if (windowMode_ == model::DashboardMode::Flyout && LOWORD(wParam) == WA_INACTIVE) {
                 HWND activating = reinterpret_cast<HWND>(lParam);
                 if (activating == nullptr || activating != editHwnd_) {
                     Hide();

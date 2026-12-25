@@ -47,26 +47,45 @@ void TestSanitizeAndEquals() {
     raw.displayMode       = static_cast<DisplayMode>(99);
     raw.speedUnit         = static_cast<SpeedUnit>(42);
     raw.lastActiveTab     = static_cast<netspeed::model::DashboardTab>(77);
+    raw.dashboardMode     = static_cast<netspeed::model::DashboardMode>(88);
     raw.floatingPosX      = -1920;
     raw.floatingPosY      = -480;
     raw.refreshIntervalMs = 50; // below minimum
+    raw.appWindowWidth    = 100;
+    raw.appWindowHeight   = 100;
 
     const auto cleanLow = ConfigManager::Sanitize(raw);
     ExpectTrue(cleanLow.displayMode == DisplayMode::Docked, "Sanitize_InvalidDisplayModeDefaults");
     ExpectTrue(cleanLow.speedUnit == SpeedUnit::BytesPerSec, "Sanitize_InvalidSpeedUnitDefaults");
     ExpectTrue(cleanLow.lastActiveTab == netspeed::model::DashboardTab::Network,
                "Sanitize_InvalidLastActiveTabDefaults");
+    ExpectTrue(cleanLow.dashboardMode == netspeed::model::DashboardMode::Flyout,
+               "Sanitize_InvalidDashboardModeDefaults");
     ExpectEqInt(cleanLow.floatingPosX, -1920, "Sanitize_PreservesNegativeX");
     ExpectEqInt(cleanLow.floatingPosY, -480, "Sanitize_PreservesNegativeY");
     ExpectEqInt(cleanLow.refreshIntervalMs,
                 ConfigManager::kMinRefreshMs,
                 "Sanitize_ClampsMinRefreshInterval");
+    ExpectEqInt(cleanLow.appWindowWidth,
+                netspeed::constants::kMinAppWindowWidth,
+                "Sanitize_ClampsMinAppWindowWidth");
+    ExpectEqInt(cleanLow.appWindowHeight,
+                netspeed::constants::kMinAppWindowHeight,
+                "Sanitize_ClampsMinAppWindowHeight");
 
     raw.refreshIntervalMs = 99999; // above maximum
+    raw.appWindowWidth    = 9999;
+    raw.appWindowHeight   = 9999;
     const auto cleanHigh  = ConfigManager::Sanitize(raw);
     ExpectEqInt(cleanHigh.refreshIntervalMs,
                 ConfigManager::kMaxRefreshMs,
                 "Sanitize_ClampsMaxRefreshInterval");
+    ExpectEqInt(cleanHigh.appWindowWidth,
+                netspeed::constants::kMaxAppWindowWidth,
+                "Sanitize_ClampsMaxAppWindowWidth");
+    ExpectEqInt(cleanHigh.appWindowHeight,
+                netspeed::constants::kMaxAppWindowHeight,
+                "Sanitize_ClampsMaxAppWindowHeight");
 
     // Equals checks
     UserConfiguration a{};
@@ -91,6 +110,14 @@ void TestSanitizeAndEquals() {
 
     b.lastActiveTab = netspeed::model::DashboardTab::Todo;
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsLastActiveTabDiff");
+    b = a;
+
+    b.dashboardMode = netspeed::model::DashboardMode::AppWindow;
+    ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsDashboardModeDiff");
+    b = a;
+
+    b.appWindowWidth = 640;
+    ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsAppWindowWidthDiff");
 }
 
 void TestIsolatedRegistryRoundTrip() {
@@ -118,6 +145,11 @@ void TestIsolatedRegistryRoundTrip() {
     custom.floatingPosX      = -1280;
     custom.floatingPosY      = -240;
     custom.refreshIntervalMs = 500;
+    custom.dashboardMode     = netspeed::model::DashboardMode::AppWindow;
+    custom.appWindowX        = 320;
+    custom.appWindowY        = 180;
+    custom.appWindowWidth    = 640;
+    custom.appWindowHeight   = 480;
 
     if (!mgr.Save(custom)) {
         // Restricted sandbox token cannot write HKCU; verify Load() stays clean

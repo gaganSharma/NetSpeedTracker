@@ -59,6 +59,24 @@ void TestFlyoutScalingAndAnchor() {
         FlyoutMenu::ComputeAnchorPosition(topWidget, topWorkArea, s96.width, s96.height, 96);
     ExpectTrue(pTop.y >= topWorkArea.top + 8, "Flyout_AnchorTopOpensBelow");
     ExpectTrue(pTop.y + s96.height <= topWorkArea.bottom - 8, "Flyout_AnchorTopFitsWorkArea");
+
+    // AppWindow positioning: unset coordinates center cleanly inside work area
+    netspeed::ui::AppWindowBounds unsetBounds{};
+    const RECT centered = FlyoutMenu::ComputeAppWindowRect(unsetBounds, workArea, 96);
+    ExpectEqInt(centered.right - centered.left, 520, "AppWindow_CenteredDefaultWidth96");
+    ExpectEqInt(centered.bottom - centered.top, 420, "AppWindow_CenteredDefaultHeight96");
+    ExpectEqInt(centered.left, (1920 - 520) / 2, "AppWindow_CenteredX");
+    ExpectEqInt(centered.top, (1032 - 420) / 2, "AppWindow_CenteredY");
+
+    // AppWindow positioning: off-screen saved coords clamp into work area & enforce min size
+    netspeed::ui::AppWindowBounds offscreen{3500, -400, 120, 100};
+    const RECT clamped = FlyoutMenu::ComputeAppWindowRect(offscreen, workArea, 96);
+    ExpectEqInt(clamped.right - clamped.left, 340, "AppWindow_EnforcesMinWidth96");
+    ExpectEqInt(clamped.bottom - clamped.top, 360, "AppWindow_EnforcesMinHeight96");
+    ExpectTrue(clamped.right <= workArea.right && clamped.left >= workArea.left,
+               "AppWindow_ClampsOffscreenX");
+    ExpectTrue(clamped.top >= workArea.top && clamped.bottom <= workArea.bottom,
+               "AppWindow_ClampsOffscreenY");
 }
 
 void TestFlyoutLayoutAndHitTest() {
@@ -77,6 +95,9 @@ void TestFlyoutLayoutAndHitTest() {
                    name);
     };
 
+    checkNetBtn(netLayout.modeSwitchBtn,
+                FlyoutAction::ToggleDashboardMode,
+                "Flyout_HitTestModeSwitchNetwork");
     checkNetBtn(netLayout.tabNetworkBtn, FlyoutAction::SelectTabNetwork, "Flyout_HitTestTabNetwork");
     checkNetBtn(netLayout.tabTodoBtn, FlyoutAction::SelectTabTodo, "Flyout_HitTestTabTodo");
     checkNetBtn(netLayout.modeDockedBtn, FlyoutAction::ModeDocked, "Flyout_HitTestModeDocked");
@@ -121,6 +142,22 @@ void TestFlyoutLayoutAndHitTest() {
         FlyoutMenu::HitTest(delPt.x, delPt.y, DashboardTab::Todo, true, todoLayout, rows);
     ExpectTrue(delHit.action == FlyoutAction::TodoDeleteItem && delHit.itemId == 41,
                "Flyout_HitTestTodoDeleteBtn");
+
+    const POINT switchTodoPt = RectCenter(todoLayout.modeSwitchBtn);
+    ExpectTrue(FlyoutMenu::HitTest(
+                   switchTodoPt.x, switchTodoPt.y, DashboardTab::Todo, true, todoLayout, rows)
+                       .action == FlyoutAction::ToggleDashboardMode,
+               "Flyout_HitTestModeSwitchTodo");
+
+    // Responsive AppWindow layout: wider/taller window expands graphCard and todoListRect
+    const auto appLayout = FlyoutMenu::ComputeLayout(640, 480, 96, false);
+    const int  compactGraphH = netLayout.graphCard.bottom - netLayout.graphCard.top;
+    const int  appGraphH     = appLayout.graphCard.bottom - appLayout.graphCard.top;
+    ExpectTrue(appGraphH > compactGraphH + 100, "AppWindow_GraphCardExpandsVertically");
+    ExpectTrue(appLayout.graphCard.bottom < appLayout.modeDockedBtn.top,
+               "AppWindow_GraphCardNoOverlapControls");
+    ExpectTrue(appLayout.todoListRect.bottom < appLayout.exitBtn.top,
+               "AppWindow_TodoListNoOverlapFooter");
 }
 
 void TestFlyoutDibRendering() {
@@ -207,6 +244,14 @@ void TestFlyoutDibRendering() {
     vm.theme      = SystemTheme::Light;
     ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "Flyout_PaintToDcLightTodo");
     ExpectTrue(pixelAt(2, 2) == lightPal.background, "Flyout_PaintDrawsLightSurface");
+
+    // Paint AppWindow mode (no custom 1px outer border since OS provides DWM frame)
+    vm.dashboardMode = netspeed::model::DashboardMode::AppWindow;
+    vm.activeTab     = DashboardTab::Network;
+    vm.addingTodo    = false;
+    vm.theme         = SystemTheme::Dark;
+    ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcDarkNetwork");
+    ExpectTrue(pixelAt(0, 0) == darkPal.background, "AppWindow_NoCustomOuterBorder");
 
     SelectObject(dc, oldBmp);
     DeleteObject(bmp);

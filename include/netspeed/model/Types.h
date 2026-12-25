@@ -32,15 +32,26 @@ enum class DashboardTab : uint32_t {
     Todo    = 1
 };
 
+// Dashboard presentation style (compact anchored Flyout vs. resizable App Window)
+enum class DashboardMode : uint32_t {
+    Flyout    = 0,
+    AppWindow = 1
+};
+
 // Persistent user settings stored under HKCU\Software\NetSpeedTaskbar
 // (ERD: USER_CONFIGURATION)
 struct UserConfiguration {
-    DisplayMode  displayMode       = DisplayMode::Docked;
-    SpeedUnit    speedUnit         = SpeedUnit::BytesPerSec;
-    int          floatingPosX      = 100;
-    int          floatingPosY      = 100;
-    int          refreshIntervalMs = constants::kDefaultRefreshMs;
-    DashboardTab lastActiveTab     = DashboardTab::Network;
+    DisplayMode   displayMode       = DisplayMode::Docked;
+    SpeedUnit     speedUnit         = SpeedUnit::BytesPerSec;
+    int           floatingPosX      = 100;
+    int           floatingPosY      = 100;
+    int           refreshIntervalMs = constants::kDefaultRefreshMs;
+    DashboardTab  lastActiveTab     = DashboardTab::Network;
+    DashboardMode dashboardMode     = DashboardMode::Flyout;
+    int           appWindowX        = constants::kUnsetWindowCoord;
+    int           appWindowY        = constants::kUnsetWindowCoord;
+    int           appWindowWidth    = constants::kDefaultAppWindowWidth;
+    int           appWindowHeight   = constants::kDefaultAppWindowHeight;
 };
 
 // Runtime Win32 window state (ERD: WIDGET_WINDOW_STATE)

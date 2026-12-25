@@ -1,6 +1,9 @@
 #include <winver.h>
 #include "resource.h"
 
+// Application icon (File Explorer & terminal window)
+IDI_APP_ICON ICON "NetSpeedTaskbar.ico"
+
 #if defined(_DEBUG) || !defined(NDEBUG)
 #define VER_FILEFLAGS VS_FF_DEBUG
 #else

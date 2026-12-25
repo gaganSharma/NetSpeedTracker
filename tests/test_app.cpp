@@ -58,6 +58,23 @@ void TestReduceCommand() {
                    cfg.speedUnit == SpeedUnit::BytesPerSec,
                "ReduceCommand_SwitchToBytes");
 
+    // DashboardMode: Flyout -> Flyout is a no-op
+    const auto sameFlyout = AppController::ReduceCommand(IDM_DASHBOARD_FLYOUT, cfg);
+    ExpectTrue(!sameFlyout.configChanged && !sameFlyout.dashboardModeChanged,
+               "ReduceCommand_AlreadyFlyoutNoOp");
+
+    // DashboardMode: Flyout -> AppWindow
+    const auto toAppWindow = AppController::ReduceCommand(IDM_DASHBOARD_APPWINDOW, cfg);
+    ExpectTrue(toAppWindow.configChanged && toAppWindow.dashboardModeChanged &&
+                   cfg.dashboardMode == netspeed::model::DashboardMode::AppWindow,
+               "ReduceCommand_SwitchToAppWindow");
+
+    // DashboardMode: AppWindow -> Flyout
+    const auto backToFlyout = AppController::ReduceCommand(IDM_DASHBOARD_FLYOUT, cfg);
+    ExpectTrue(backToFlyout.configChanged && backToFlyout.dashboardModeChanged &&
+                   cfg.dashboardMode == netspeed::model::DashboardMode::Flyout,
+               "ReduceCommand_SwitchToFlyout");
+
     // Exit requests shutdown without marking config changed
     const auto exitCmd = AppController::ReduceCommand(IDM_EXIT, cfg);
     ExpectTrue(exitCmd.requestExit && !exitCmd.configChanged, "ReduceCommand_ExitRequestsShutdown");
