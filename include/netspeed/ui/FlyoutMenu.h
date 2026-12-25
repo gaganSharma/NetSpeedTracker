@@ -16,6 +16,7 @@ enum class FlyoutAction {
     None = 0,
     SelectTabNetwork,
     SelectTabTodo,
+    ToggleDashboardMode,
     ModeDocked,
     ModeFloating,
     UnitBytes,
@@ -37,6 +38,13 @@ struct FlyoutHitResult {
 struct FlyoutSize {
     int width  = 304;
     int height = 336;
+};
+
+struct AppWindowBounds {
+    int x      = constants::kUnsetWindowCoord;
+    int y      = constants::kUnsetWindowCoord;
+    int width  = constants::kDefaultAppWindowWidth;
+    int height = constants::kDefaultAppWindowHeight;
 };
 
 struct FlyoutPalette {
@@ -69,8 +77,9 @@ struct TodoRowRects {
 
 // DPI-scaled internal layout geometry for both tabs (Network & To-Do).
 struct FlyoutLayout {
-    // Shared header & tab bar
+    // Shared header, mode switch button & tab bar
     RECT headerRect      = {0, 0, 0, 0};
+    RECT modeSwitchBtn   = {0, 0, 0, 0};
     RECT tabNetworkBtn   = {0, 0, 0, 0};
     RECT tabTodoBtn      = {0, 0, 0, 0};
 
@@ -98,26 +107,29 @@ struct FlyoutLayout {
     RECT exitBtn         = {0, 0, 0, 0};
 };
 
-// Snapshot of live state rendered by the flyout window.
+// Snapshot of live state rendered by the flyout / application dashboard window.
 struct FlyoutViewModel {
-    const cli::DashboardStats*        stats       = nullptr;
-    const std::vector<todo::TodoItem>* todos      = nullptr;
-    model::DashboardTab               activeTab   = model::DashboardTab::Network;
-    model::DisplayMode                displayMode = model::DisplayMode::Docked;
-    model::SpeedUnit                  speedUnit   = model::SpeedUnit::BytesPerSec;
-    model::SystemTheme                theme       = model::SystemTheme::Dark;
-    int                               dpiScale    = constants::kBaseDpi;
-    bool                              addingTodo  = false;
-    int                               todoScroll  = 0;
-    FlyoutHitResult                   hovered{};
+    const cli::DashboardStats*         stats         = nullptr;
+    const std::vector<todo::TodoItem>* todos         = nullptr;
+    model::DashboardTab                activeTab     = model::DashboardTab::Network;
+    model::DashboardMode               dashboardMode = model::DashboardMode::Flyout;
+    model::DisplayMode                 displayMode   = model::DisplayMode::Docked;
+    model::SpeedUnit                   speedUnit     = model::SpeedUnit::BytesPerSec;
+    model::SystemTheme                 theme         = model::SystemTheme::Dark;
+    int                                dpiScale      = constants::kBaseDpi;
+    bool                               addingTodo    = false;
+    int                                todoScroll    = 0;
+    FlyoutHitResult                    hovered{};
 };
 
-// Native Windows 11-style tabbed in-app flyout dashboard (Network + To-Do).
+// Native Windows 11-style tabbed dashboard supporting both compact anchored Widget Flyout
+// mode and full resizable Application Window mode (Network + To-Do).
 // Built purely with Win32 GDI + DWM + native EDIT control (zero external dependencies).
 class FlyoutMenu {
 public:
-    using ActionCallback = std::function<void(FlyoutAction, uint64_t)>;
-    using TodoAddCallback = std::function<void(const std::wstring&)>;
+    using ActionCallback        = std::function<void(FlyoutAction, uint64_t)>;
+    using TodoAddCallback       = std::function<void(const std::wstring&)>;
+    using BoundsChangedCallback = std::function<void(int x, int y, int width, int height)>;
 
     FlyoutMenu() = default;
     ~FlyoutMenu();
@@ -125,26 +137,35 @@ public:
     FlyoutMenu(const FlyoutMenu&) = delete;
     FlyoutMenu& operator=(const FlyoutMenu&) = delete;
 
-    // Registers window class and creates the hidden flyout popup window and child EDIT input.
-    bool Initialize(HINSTANCE       instance,
-                    ActionCallback  onAction,
-                    TodoAddCallback onTodoAdd = {});
+    // Registers window class and creates the hidden dashboard host window and child EDIT input.
+    bool Initialize(HINSTANCE             instance,
+                    ActionCallback        onAction,
+                    TodoAddCallback       onTodoAdd       = {},
+                    BoundsChangedCallback onBoundsChanged = {},
+                    model::DashboardMode  initialMode     = model::DashboardMode::Flyout);
 
-    // Destroys the flyout window and releases all cached GDI resources.
+    // Destroys the dashboard window and releases all cached GDI resources.
     void Shutdown() noexcept;
 
-    // Shows the flyout anchored cleanly to widgetScreenRect inside the monitor work area.
+    // Shows the dashboard anchored cleanly to widgetScreenRect in compact Flyout mode.
     bool ShowAnchored(const RECT& widgetScreenRect, const FlyoutViewModel& viewModel);
 
-    // Hides the flyout cleanly without destroying its window or cached fonts.
+    // Shows the dashboard in either Flyout or resizable Application Window mode, recreating
+    // the underlying Win32 HWND cleanly if the presentation mode changed.
+    bool ShowForMode(const RECT&            widgetScreenRect,
+                     const FlyoutViewModel& viewModel,
+                     const AppWindowBounds& savedAppBounds);
+
+    // Hides the dashboard cleanly without destroying its window or cached fonts.
     void Hide() noexcept;
 
     // Updates live telemetry/todo state and repaints if currently visible.
     void UpdateState(const FlyoutViewModel& viewModel);
 
-    bool IsVisible() const noexcept;
-    bool WasJustDismissed(uint64_t withinMs = 250) const noexcept;
-    HWND GetHwnd() const noexcept;
+    bool                 IsVisible() const noexcept;
+    bool                 WasJustDismissed(uint64_t withinMs = 250) const noexcept;
+    HWND                 GetHwnd() const noexcept;
+    model::DashboardMode CurrentMode() const noexcept;
 
     // Headless-testable rendering entry point painting directly onto targetDc.
     bool PaintToDc(HDC                    targetDc,
@@ -159,6 +180,9 @@ public:
                                                            int         flyoutWidth,
                                                            int         flyoutHeight,
                                                            int         dpi) noexcept;
+    static RECT                      ComputeAppWindowRect(const AppWindowBounds& desired,
+                                                          const RECT&            workArea,
+                                                          int                    dpi) noexcept;
     static FlyoutLayout              ComputeLayout(int  width,
                                                    int  height,
                                                    int  dpi,
@@ -176,6 +200,10 @@ public:
     static FlyoutPalette             GetPaletteForTheme(model::SystemTheme theme) noexcept;
 
 private:
+    bool CreateHostWindow(model::DashboardMode mode);
+    void DestroyHostWindow() noexcept;
+    void RecalculateLayoutFromClient();
+    void NotifyAppWindowBounds();
     bool EnsureFonts(int dpi);
     void DestroyFonts() noexcept;
     void EnsureInputBrush(COLORREF bgColor);
@@ -193,11 +221,14 @@ private:
 
     static LRESULT CALLBACK EditSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
+    HINSTANCE                 instance_       = nullptr;
     HWND                      hwnd_           = nullptr;
     HWND                      editHwnd_       = nullptr;
     WNDPROC                   origEditProc_   = nullptr;
+    model::DashboardMode      windowMode_     = model::DashboardMode::Flyout;
     ActionCallback            onAction_{};
     TodoAddCallback           onTodoAdd_{};
+    BoundsChangedCallback     onBoundsChanged_{};
     FlyoutViewModel           viewModel_{};
     FlyoutLayout              layout_{};
     std::vector<TodoRowRects> todoRows_{};

@@ -58,7 +58,9 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
     flyoutMenu_.Initialize(
         instance_,
         [this](ui::FlyoutAction action, uint64_t itemId) { OnFlyoutAction(action, itemId); },
-        [this](const std::wstring& taskText) { OnTodoAdded(taskText); });
+        [this](const std::wstring& taskText) { OnTodoAdded(taskText); },
+        [this](int x, int y, int w, int h) { OnAppWindowBoundsChanged(x, y, w, h); },
+        config_.dashboardMode);
 
     taskbarDocker_.RefreshTaskbarGeometry(displayContext_);
     taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
@@ -140,6 +142,22 @@ CommandOutcome AppController::ReduceCommand(UINT                      commandId,
             }
             break;
 
+        case IDM_DASHBOARD_FLYOUT:
+            if (config.dashboardMode != model::DashboardMode::Flyout) {
+                config.dashboardMode         = model::DashboardMode::Flyout;
+                outcome.configChanged        = true;
+                outcome.dashboardModeChanged = true;
+            }
+            break;
+
+        case IDM_DASHBOARD_APPWINDOW:
+            if (config.dashboardMode != model::DashboardMode::AppWindow) {
+                config.dashboardMode         = model::DashboardMode::AppWindow;
+                outcome.configChanged        = true;
+                outcome.dashboardModeChanged = true;
+            }
+            break;
+
         case IDM_EXIT:
             outcome.requestExit = true;
             break;
@@ -172,11 +190,26 @@ WidgetDestroyAction AppController::ClassifyWidgetDestroy(bool userRequestedExit,
 }
 
 bool AppController::RegisterWindowClasses(HINSTANCE instance) const {
+    auto* appIconBig = static_cast<HICON>(LoadImageW(instance,
+                                                     MAKEINTRESOURCEW(IDI_APP_ICON),
+                                                     IMAGE_ICON,
+                                                     GetSystemMetrics(SM_CXICON),
+                                                     GetSystemMetrics(SM_CYICON),
+                                                     LR_SHARED));
+    auto* appIconSmall = static_cast<HICON>(LoadImageW(instance,
+                                                       MAKEINTRESOURCEW(IDI_APP_ICON),
+                                                       IMAGE_ICON,
+                                                       GetSystemMetrics(SM_CXSMICON),
+                                                       GetSystemMetrics(SM_CYSMICON),
+                                                       LR_SHARED));
+
     WNDCLASSEXW widgetClass{};
     widgetClass.cbSize        = sizeof(WNDCLASSEXW);
     widgetClass.style         = CS_HREDRAW | CS_VREDRAW;
     widgetClass.lpfnWndProc   = &AppController::StaticWndProc;
     widgetClass.hInstance     = instance;
+    widgetClass.hIcon         = appIconBig;
+    widgetClass.hIconSm       = appIconSmall;
     widgetClass.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
     widgetClass.lpszClassName = constants::kWindowClassName;
 
@@ -331,12 +364,15 @@ bool AppController::RecreateWidgetWindowForMode() {
 }
 
 void AppController::ReanchorFlyout() {
-    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
-        RECT widgetRect{};
-        if (GetWindowRect(windowState_.hwnd, &widgetRect)) {
-            flyoutMenu_.ShowAnchored(widgetRect, BuildFlyoutViewModel());
-            return;
+    if (config_.dashboardMode == model::DashboardMode::AppWindow) {
+        if (flyoutMenu_.IsVisible()) {
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
         }
+        return;
+    }
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
+        OpenDashboard();
+        return;
     }
     if (flyoutMenu_.IsVisible()) {
         flyoutMenu_.UpdateState(BuildFlyoutViewModel());
@@ -378,18 +414,47 @@ bool AppController::RecreateWidgetAfterExplorerRestart() {
 
 ui::FlyoutViewModel AppController::BuildFlyoutViewModel() const noexcept {
     ui::FlyoutViewModel vm{};
-    vm.stats       = &sessionStats_;
-    vm.todos       = &todoStore_.Items();
-    vm.activeTab   = config_.lastActiveTab;
-    vm.displayMode = ResolveEffectiveMode(windowState_);
-    vm.speedUnit   = config_.speedUnit;
-    vm.theme       = displayContext_.systemTheme;
-    vm.dpiScale    = displayContext_.dpiScale;
+    vm.stats         = &sessionStats_;
+    vm.todos         = &todoStore_.Items();
+    vm.activeTab     = config_.lastActiveTab;
+    vm.dashboardMode = config_.dashboardMode;
+    vm.displayMode   = ResolveEffectiveMode(windowState_);
+    vm.speedUnit     = config_.speedUnit;
+    vm.theme         = displayContext_.systemTheme;
+    vm.dpiScale      = displayContext_.dpiScale;
     return vm;
+}
+
+ui::AppWindowBounds AppController::BuildAppWindowBounds() const noexcept {
+    ui::AppWindowBounds bounds{};
+    bounds.x      = config_.appWindowX;
+    bounds.y      = config_.appWindowY;
+    bounds.width  = config_.appWindowWidth;
+    bounds.height = config_.appWindowHeight;
+    return bounds;
+}
+
+void AppController::OpenDashboard() {
+    RECT widgetRect{0, 0, 0, 0};
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
+        GetWindowRect(windowState_.hwnd, &widgetRect);
+    }
+    flyoutMenu_.ShowForMode(widgetRect, BuildFlyoutViewModel(), BuildAppWindowBounds());
 }
 
 void AppController::ToggleFlyout() {
     if (windowState_.hwnd == nullptr || !IsWindow(windowState_.hwnd)) {
+        return;
+    }
+
+    if (config_.dashboardMode == model::DashboardMode::AppWindow) {
+        if (!flyoutMenu_.IsVisible() || IsIconic(flyoutMenu_.GetHwnd()) != FALSE) {
+            OpenDashboard();
+        } else if (GetForegroundWindow() == flyoutMenu_.GetHwnd()) {
+            flyoutMenu_.Hide();
+        } else {
+            SetForegroundWindow(flyoutMenu_.GetHwnd());
+        }
         return;
     }
 
@@ -403,12 +468,7 @@ void AppController::ToggleFlyout() {
         return;
     }
 
-    RECT widgetRect{};
-    if (!GetWindowRect(windowState_.hwnd, &widgetRect)) {
-        return;
-    }
-
-    flyoutMenu_.ShowAnchored(widgetRect, BuildFlyoutViewModel());
+    OpenDashboard();
 }
 
 void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
@@ -427,6 +487,13 @@ void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
                 flyoutMenu_.UpdateState(BuildFlyoutViewModel());
             }
             break;
+        case ui::FlyoutAction::ToggleDashboardMode: {
+            const UINT nextCmd = (config_.dashboardMode == model::DashboardMode::AppWindow)
+                                     ? IDM_DASHBOARD_FLYOUT
+                                     : IDM_DASHBOARD_APPWINDOW;
+            OnCommand(nextCmd);
+            break;
+        }
         case ui::FlyoutAction::ModeDocked:
             OnCommand(IDM_MODE_DOCKED);
             ReanchorFlyout();
@@ -480,6 +547,14 @@ void AppController::OnTodoAdded(const std::wstring& taskText) {
     }
 }
 
+void AppController::OnAppWindowBoundsChanged(int x, int y, int width, int height) {
+    config_.appWindowX      = x;
+    config_.appWindowY      = y;
+    config_.appWindowWidth  = width;
+    config_.appWindowHeight = height;
+    SaveConfigIfDirty();
+}
+
 void AppController::OnTimerTick() {
     const auto&  snapshot   = telemetryEngine_.Update();
     const double elapsedSec = (lastTickTimestampMs_ > 0 && snapshot.tickTimestampMs > lastTickTimestampMs_)
@@ -525,13 +600,19 @@ void AppController::OnContextMenu(int screenX, int screenY) {
         return;
     }
 
-    flyoutMenu_.Hide();
+    if (config_.dashboardMode == model::DashboardMode::Flyout) {
+        flyoutMenu_.Hide();
+    }
 
     HMENU menu = CreatePopupMenu();
     if (!menu) {
         return;
     }
 
+    const UINT dashFlyoutFlags =
+        MF_STRING | ((config_.dashboardMode == model::DashboardMode::Flyout) ? MF_CHECKED : 0);
+    const UINT dashAppFlags =
+        MF_STRING | ((config_.dashboardMode == model::DashboardMode::AppWindow) ? MF_CHECKED : 0);
     const UINT dockedFlags = MF_STRING |
                              ((config_.displayMode == model::DisplayMode::Docked) ? MF_CHECKED : 0);
     const UINT floatFlags = MF_STRING |
@@ -541,8 +622,11 @@ void AppController::OnContextMenu(int screenX, int screenY) {
     const UINT bitsFlags = MF_STRING |
                            ((config_.speedUnit == model::SpeedUnit::BitsPerSec) ? MF_CHECKED : 0);
 
-    AppendMenuW(menu, MF_STRING, IDM_OPEN_FLYOUT, L"Open Dashboard Flyout");
+    AppendMenuW(menu, MF_STRING, IDM_OPEN_FLYOUT, L"Open Dashboard");
     SetMenuDefaultItem(menu, IDM_OPEN_FLYOUT, FALSE);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, dashFlyoutFlags, IDM_DASHBOARD_FLYOUT, L"Dashboard: Widget Flyout");
+    AppendMenuW(menu, dashAppFlags, IDM_DASHBOARD_APPWINDOW, L"Dashboard: App Window");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, dockedFlags, IDM_MODE_DOCKED, L"Docked in Taskbar");
     AppendMenuW(menu, floatFlags, IDM_MODE_FLOATING, L"Floating Window");
@@ -568,12 +652,7 @@ void AppController::OnContextMenu(int screenX, int screenY) {
 
 void AppController::OnCommand(UINT commandId) {
     if (commandId == IDM_OPEN_FLYOUT) {
-        if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
-            RECT widgetRect{};
-            if (GetWindowRect(windowState_.hwnd, &widgetRect)) {
-                flyoutMenu_.ShowAnchored(widgetRect, BuildFlyoutViewModel());
-            }
-        }
+        OpenDashboard();
         return;
     }
 
@@ -606,9 +685,13 @@ void AppController::OnCommand(UINT commandId) {
 
     if (outcome.configChanged) {
         SaveConfigIfDirty();
-        if (!rendered) {
+        if (!rendered && (outcome.modeChanged || outcome.unitChanged)) {
             RenderWidget();
         }
+    }
+
+    if (outcome.dashboardModeChanged) {
+        OpenDashboard();
     }
 }
 
@@ -773,7 +856,9 @@ LRESULT AppController::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
                 POINT pt{};
                 GetCursorPos(&pt);
                 if (DragDetect(hwnd, pt)) {
-                    flyoutMenu_.Hide();
+                    if (config_.dashboardMode == model::DashboardMode::Flyout) {
+                        flyoutMenu_.Hide();
+                    }
                     ReleaseCapture();
                     SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
                 } else {
