@@ -1,7 +1,7 @@
 # NetSpeedTaskbar — In-Depth Codebase Learning Guide
 
 Welcome to the guided code walkthrough of **NetSpeedTaskbar** and **`netspeed-ctl`**.
-This repository is a complete, production-grade **native C++17 + Win32 systems programming** project (~5,500 lines, zero third-party runtime dependencies, 216 automated assertions). This guide explains **how every piece of code works**, **why each design pattern was chosen**, and **which real-world Windows pitfalls it avoids**.
+This repository is a complete, production-grade **native C++17 + Win32 systems programming** project (~6,800 lines, zero third-party runtime dependencies, 254 automated assertions across 8 suites, `v1.1.1`). This guide explains **how every piece of code works**, **why each design pattern was chosen**, and **which real-world Windows pitfalls it avoids**.
 
 ---
 
@@ -11,12 +11,12 @@ This repository is a complete, production-grade **native C++17 + Win32 systems p
 | :-: | :--- | :--- | :--- |
 | 01 | [C++17 & Win32 Foundations](01-cpp17-and-win32-foundations.md) | `Platform.h`, `Constants.h`, `Types.h`, `main.cpp` | Header ordering, `UNICODE`, `wWinMain`, `inline constexpr`, ERD-to-struct modeling |
 | 02 | [Kernel Telemetry Engine](02-kernel-telemetry-engine.md) | `TelemetryEngine.{h,cpp}` | `GetIfTable2`, RAII `MibTableGuard`, NDIS filter exclusion, per-LUID ring, anomaly clamping |
-| 03 | [Taskbar Docking & HiDPI Geometry](03-taskbar-docking-and-dpi.md) | `TaskbarDocker.{h,cpp}` | `Shell_TrayWnd`, MSDN `SetParent` order, `GetProcAddress`, DPI scaling, multi-monitor clamping |
-| 04 | [GDI Double-Buffered Rendering & DWM](04-gdi-rendering-and-dwm.md) | `WidgetRenderer.{h,cpp}` | Cached back-buffers, GDI handle ownership, `LWA_COLORKEY` vs. ClearType, DWM rounded corners |
-| 05 | [In-App Flyout Dashboard UI](05-in-app-flyout-dashboard.md) | `FlyoutMenu.{h,cpp}`, `AppController.cpp` | Owner-drawn Win32 UI, `Polyline` graphs, `TrackMouseEvent`, `HitTest`, `DragDetect`, debounce |
-| 06 | [Registry Persistence & App Lifecycle](06-registry-config-and-lifecycle.md) | `ConfigManager.{h,cpp}`, `AppController.{h,cpp}` | RAII `RegKeyGuard`, `WndProc` `this`-bridging, named mutex, hidden top-level sentinel window |
+| 03 | [Taskbar Docking & HiDPI Geometry](03-taskbar-docking-and-dpi.md) | `TaskbarDocker.{h,cpp}` | `Shell_TrayWnd`, MSDN `SetParent` order, `WS_EX_LAYERED` reset, `GetProcAddress`, DPI scaling, multi-monitor clamping |
+| 04 | [GDI Double-Buffered Rendering & DWM](04-gdi-rendering-and-dwm.md) | `WidgetRenderer.{h,cpp}` | 32-bit premultiplied ARGB `UpdateLayeredWindow` (`alpha = 1`), cached DIBs/back-buffers, GDI handle ownership, DWM rounded corners |
+| 05 | [In-App Flyout Dashboard UI](05-in-app-flyout-dashboard.md) | `FlyoutMenu.{h,cpp}`, `TodoStore.{h,cpp}`, `AppController.cpp` | Tabbed Network + To-Do UI, subclassed `EDIT`, `Polyline` graphs, `TrackMouseEvent`, `HitTest`, `DragDetect`, debounce & re-anchoring |
+| 06 | [Registry Persistence & App Lifecycle](06-registry-config-and-lifecycle.md) | `ConfigManager.{h,cpp}`, `AppController.{h,cpp}` | RAII `RegKeyGuard`, `WndProc` `this`-bridging, named mutex, `WidgetDestroyAction` & clean `HWND` mode recreation, hidden sentinel window |
 | 07 | [CLI Command Center & ANSI TUI](07-cli-tui-and-ansi-dashboard.md) | `src/cli/*`, `include/netspeed/cli/*` | Ring buffer analytics, VT100 alternate screen, UTF-8 escapes, `Ctrl+C` RAII, non-blocking input |
-| 08 | [Testing, Resources & Build Packaging](08-testing-and-build-packaging.md) | `tests/*.cpp`, `resources/*`, `CMakeLists.txt` | Pure test seams, 32-bit DIB pixel tests, isolated Registry/mutex tests, `.rc` manifest & VersionInfo |
+| 08 | [Testing, Resources & Build Packaging](08-testing-and-build-packaging.md) | `tests/*.cpp`, `resources/*`, `package.json`, `run_latest.bat` | Pure test seams, 32-bit DIB & ARGB pixel tests, isolated Registry/mutex tests, SemVer `build/vX.Y.Z/`, `.rc` manifest & VersionInfo |
 
 ---
 
@@ -35,8 +35,8 @@ This repository is a complete, production-grade **native C++17 + Win32 systems p
 | **RAII Resource Guards** | `MibTableGuard` (`TelemetryEngine.cpp`), `RegKeyGuard` (`ConfigManager.cpp`), `ConsoleSession` (`ConsoleSession.cpp`), `TempRegistryTreeGuard` (`test_config.cpp`) |
 | **Zero Steady-State Allocations** | Reusable `std::vector` buffers in `TelemetryEngine`; cached `backBufferDc_` / `HBRUSH` in `WidgetRenderer`; fixed-capacity ring in `DashboardStats` |
 | **C++ `this` Pointer in C Win32 Callbacks** | `StaticWndProc` (`WM_NCCREATE` + `GWLP_USERDATA`) in `AppController.cpp` and `FlyoutMenu.cpp` |
-| **Pure Functional Seams for Testing** | `IngestSample`, `ComputeDockedGeometry`, `ComputeRowLayout`, `PaintToDc`, `Sanitize`, `ReduceCommand`, `ParseCommand` |
-| **Windows 10/11 Shell Resilience** | Hidden `sentinelHwnd_` + `TaskbarCreated` + 2 s recovery timer (`AppController.cpp`) + `SyncPosition` stale-parent self-healing (`TaskbarDocker.cpp`) |
+| **Pure Functional Seams for Testing** | `IngestSample`, `ComputeDockedGeometry`, `ComputeRowLayout`, `PaintToDc`, `RenderArgbSurface`, `Sanitize`, `ReduceCommand`, `ClassifyWidgetDestroy`, `ParseCommand` |
+| **Windows 10/11 Shell Resilience** | Hidden `sentinelHwnd_` + `TaskbarCreated` + 2 s recovery timer + clean `HWND` mode recreation (`AppController.cpp`) + `WS_EX_LAYERED` reset & stale-parent self-healing (`TaskbarDocker.cpp`) |
 
 ---
 
@@ -47,7 +47,7 @@ This repository is a complete, production-grade **native C++17 + Win32 systems p
 | `HWND` | Opaque handle to a Windows UI window (top-level or child). |
 | `HDC` / `HBITMAP` / `HFONT` / `HBRUSH` | GDI (Graphics Device Interface) drawing handles; every created handle must be deleted to avoid GDI leaks. |
 | `WS_CHILD` vs. `WS_POPUP` | Child window embedded inside a parent (`Shell_TrayWnd` in Docked mode) vs. independent borderless popup window (Floating pill, Flyout, Sentinel). |
-| `WS_EX_LAYERED` + `LWA_COLORKEY` | Enables per-colour transparency where one exact `COLORREF` (`RGB(1, 1, 1)`) becomes completely transparent over Mica/Acrylic taskbars. |
+| `WS_EX_LAYERED` + `UpdateLayeredWindow` (`ULW_ALPHA`) | Enables per-pixel 32-bit premultiplied ARGB compositing; Docked mode uses `alpha = 1` (`0.39%`) so the background stays visually transparent over Mica/Acrylic while remaining 100% clickable (unlike `LWA_COLORKEY`, which is click-through). |
 | `GWLP_USERDATA` | Per-window pointer-sized slot storing a `this` pointer so a static Win32 `WndProc` callback can dispatch to a C++ object. |
 | `LUID` (`NET_LUID`) | Locally Unique Identifier (64-bit integer) uniquely identifying a Windows network adapter across ticks. |
 | `DPI` (96 = 100%) | Dots Per Inch; Windows scales UI coordinates by `dpi / 96` (120 = 125%, 144 = 150%, 192 = 200%). |

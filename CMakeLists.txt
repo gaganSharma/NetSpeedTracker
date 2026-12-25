@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
 project(NetSpeedTaskbar
-    VERSION 1.1.0
+    VERSION 1.1.1
     DESCRIPTION "Native Windows Taskbar Network Speed Widget"
     LANGUAGES CXX
 )

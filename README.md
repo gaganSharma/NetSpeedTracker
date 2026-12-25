@@ -1,6 +1,6 @@
 # NetSpeedTaskbar
 
-![Version](https://img.shields.io/badge/Version-v1.1.0-purple)
+![Version](https://img.shields.io/badge/Version-v1.1.1-purple)
 ![Language](https://img.shields.io/badge/C%2B%2B-17-blue?logo=cplusplus)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?logo=windows)
 ![Dependencies](https://img.shields.io/badge/Runtime%20Dependencies-Zero-brightgreen)
@@ -47,11 +47,14 @@ cmake --build --preset msvc-release
 **Versioned Auto-Build (`package.json` → `build/vX.Y.Z/`):**
 
 ```powershell
-# Reads version from package.json, syncs resource.h & CMakeLists.txt, builds into build/v1.1.0/
+# Reads version from package.json, syncs resource.h & CMakeLists.txt, builds into build/v1.1.1/
 powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -RunTests
 
 # Bump version automatically (patch | minor | major) and build into the new build/vX.Y.Z/ folder
 powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Bump patch -RunTests
+
+# Launch the latest version listed in package.json (stops any older instance automatically)
+.\run_latest.bat
 ```
 
 **MinGW / TDM-GCC (PowerShell):**
@@ -73,14 +76,14 @@ The standalone executables (`NetSpeedTaskbar.exe` and `netspeed-ctl.exe`) are ou
 
 ```powershell
 # Launch live interactive 1 Hz ANSI dashboard (hotkeys: U, P, R, :, H, Q)
-.\build\v1.1.0\netspeed-ctl.exe
+.\build\v1.1.1\netspeed-ctl.exe
 
 # Capture a single live reading as JSON or human-readable output
-.\build\v1.1.0\netspeed-ctl.exe snapshot --json
-.\build\v1.1.0\netspeed-ctl.exe snapshot --bits
+.\build\v1.1.1\netspeed-ctl.exe snapshot --json
+.\build\v1.1.1\netspeed-ctl.exe snapshot --bits
 
 # Check widget process and configuration status
-.\build\v1.1.0\netspeed-ctl.exe status
+.\build\v1.1.1\netspeed-ctl.exe status
 ```
 
 ---
@@ -95,7 +98,7 @@ The standalone executables (`NetSpeedTaskbar.exe` and `netspeed-ctl.exe`) are ou
 - [x] `ConfigManager` — `HKCU` Registry load/save (`HKCU\Software\NetSpeedTaskbar`, including `LastActiveTab`)
 - [x] `AppController` — Hidden top-level sentinel window, explorer-restart recovery, right-click context menu, Floating drag/drop
 - [x] `FlyoutMenu` & `TodoStore` — Tabbed Win32/DWM flyout dashboard (Network live graph + persistent To-Do checklist)
-- [x] SemVer `package.json` manifest & automated `build/vX.Y.Z/` versioned build pipeline
+- [x] SemVer `package.json` manifest, `build/vX.Y.Z/` versioned build pipeline & `run_latest.bat` launcher
 
 ---
 
@@ -104,6 +107,6 @@ The standalone executables (`NetSpeedTaskbar.exe` and `netspeed-ctl.exe`) are ou
 - **[Codebase Learning Guide (8-Chapter Walkthrough)](docs/learn/README.md)** — In-depth C++17 & Win32 systems programming textbook walking through every module, code pattern, pitfall, and hands-on exercise.
 - **[User Guide & Troubleshooting](docs/USER_GUIDE.md)** — Display modes, right-click menu, HKCU Registry reference, clean uninstall, and FAQ.
 - **[CLI & Dashboard Reference (`netspeed-ctl`)](docs/CLI_REFERENCE.md)** — Subcommands, flags, JSON schema, TUI hotkeys, and inline command bar.
-- **[Technical Module & Testing Reference](docs/MODULES_REFERENCE.md)** — Runtime architecture diagram, C++17 module internals, VersionInfo packaging, and 250-assertion test suite.
+- **[Technical Module & Testing Reference](docs/MODULES_REFERENCE.md)** — Runtime architecture diagram, C++17 module internals, VersionInfo packaging, and 254-assertion test suite.
 - **[Project & Developer Guide](docs/PROJECT_README.md)** — Directory layout, build presets, scripts, testing, and coding standards.
 - **[Software Architecture & Design Document (SADD)](docs/NetSpeedTaskbar%20%E2%80%94%20Software%20Architecture%20%26%20Design%20Document%20%28SADD%29.md)** — Original architecture specification, ERD, and ADRs.

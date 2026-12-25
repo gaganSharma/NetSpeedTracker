@@ -148,11 +148,12 @@ Because TDM-GCC 10.3.0's `<dwmapi.h>` predates Windows 11! Passing the official 
 
 ---
 
-## Upgrade Note (v1.1.0): Full-Container Clickability via Premultiplied ARGB (`UpdateLayeredWindow`)
+## Upgrade Note (`v1.1.0`–`v1.1.1`): Full-Container Clickability via Premultiplied ARGB (`UpdateLayeredWindow`)
 
 In `v1.1.0`, `WidgetRenderer` added `RenderArgbSurface()` + `RenderLayered()` using **`UpdateLayeredWindow(..., ULW_ALPHA)`**:
 - **Why?** Under `LWA_COLORKEY`, Windows treats every pixel matching `RGB(1, 1, 1)` as **mouse-hit-transparent (click-through)**, meaning clicking empty padding inside the taskbar container passed straight through to `Shell_TrayWnd` instead of opening the flyout!
 - **How `RenderLayered()` fixes it**: By filling Docked background pixels with premultiplied `alpha = 1` (`0x01000000`, `0.39%` opacity—visually indistinguishable from transparent over Mica/Acrylic), Windows hit-tests **100% of the `88×36` taskbar container**, while `CompositeMaskedText` composites greyscale `ANTIALIASED_QUALITY` glyphs onto the 32-bit ARGB DIB using Porter-Duff `source-over` math.
+- **Important `UpdateLayeredWindow` + `SetParent` rule (`v1.1.1`)**: Once `UpdateLayeredWindow` has been called on a top-level `WS_POPUP` `HWND`, Windows ignores `WM_PAINT` and does not migrate that top-level layered sprite across a cross-process `SetParent` into `Shell_TrayWnd` (which caused the docked container to go blank when switching Floating → Docked). Recreating the widget `HWND` on mode switches ([Chapter 6](06-registry-config-and-lifecycle.md#5-clean-hwnd-recreation-on-floating--docked-switches)) and resetting `WS_EX_LAYERED` around `SetParent` ([Chapter 3](03-taskbar-docking-and-dpi.md#3-msdn-setparent--gwl_style--ws_ex_layered-reset-rules)) ensures `RenderLayered()` always binds to a fresh redirection surface.
 
 ## Hands-On Exercises
 

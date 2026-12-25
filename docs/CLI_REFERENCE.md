@@ -8,19 +8,19 @@
 
 ```powershell
 # Launch the interactive 1 Hz live dashboard (default subcommand)
-.\build\preview\netspeed-ctl.exe
+.\build\v1.1.1\netspeed-ctl.exe
 
 # Launch with bits/sec units and 500 ms refresh rate
-.\build\preview\netspeed-ctl.exe dashboard --bits --interval 500
+.\build\v1.1.1\netspeed-ctl.exe dashboard --bits --interval 500
 
 # Capture a single live reading as JSON (automation / scripting)
-.\build\preview\netspeed-ctl.exe snapshot --json
+.\build\v1.1.1\netspeed-ctl.exe snapshot --json
 
 # Inspect widget process status and persisted HKCU configuration
-.\build\preview\netspeed-ctl.exe status
+.\build\v1.1.1\netspeed-ctl.exe status
 
 # Print full CLI usage
-.\build\preview\netspeed-ctl.exe --help
+.\build\v1.1.1\netspeed-ctl.exe --help
 ```
 
 ---
@@ -127,6 +127,6 @@
 ### PowerShell Example
 
 ```powershell
-$sample = .\build\preview\netspeed-ctl.exe snapshot --json --bits | ConvertFrom-Json
+$sample = .\build\v1.1.1\netspeed-ctl.exe snapshot --json --bits | ConvertFrom-Json
 "Down: $($sample.download_formatted) | Up: $($sample.upload_formatted)"
 ```
