@@ -1,7 +1,7 @@
 # NetSpeedTaskbar — In-Depth Codebase Learning Guide
 
 Welcome to the guided code walkthrough of **NetSpeedTaskbar** and **`netspeed-ctl`**.
-This repository is a complete, production-grade **native C++17 + Win32 systems programming** project (~6,800 lines, zero third-party runtime dependencies, 254 automated assertions across 8 suites, `v1.1.1`). This guide explains **how every piece of code works**, **why each design pattern was chosen**, and **which real-world Windows pitfalls it avoids**.
+This repository is a complete, production-grade **native C++17 + Win32 systems programming** project (~7,200 lines, zero third-party runtime dependencies, 279 automated assertions across 8 suites, `v1.2.1`). This guide explains **how every piece of code works**, **why each design pattern was chosen**, and **which real-world Windows pitfalls it avoids**.
 
 ---
 
@@ -13,10 +13,10 @@ This repository is a complete, production-grade **native C++17 + Win32 systems p
 | 02 | [Kernel Telemetry Engine](02-kernel-telemetry-engine.md) | `TelemetryEngine.{h,cpp}` | `GetIfTable2`, RAII `MibTableGuard`, NDIS filter exclusion, per-LUID ring, anomaly clamping |
 | 03 | [Taskbar Docking & HiDPI Geometry](03-taskbar-docking-and-dpi.md) | `TaskbarDocker.{h,cpp}` | `Shell_TrayWnd`, MSDN `SetParent` order, `WS_EX_LAYERED` reset, `GetProcAddress`, DPI scaling, multi-monitor clamping |
 | 04 | [GDI Double-Buffered Rendering & DWM](04-gdi-rendering-and-dwm.md) | `WidgetRenderer.{h,cpp}` | 32-bit premultiplied ARGB `UpdateLayeredWindow` (`alpha = 1`), cached DIBs/back-buffers, GDI handle ownership, DWM rounded corners |
-| 05 | [In-App Flyout Dashboard UI](05-in-app-flyout-dashboard.md) | `FlyoutMenu.{h,cpp}`, `TodoStore.{h,cpp}`, `AppController.cpp` | Tabbed Network + To-Do UI, subclassed `EDIT`, `Polyline` graphs, `TrackMouseEvent`, `HitTest`, `DragDetect`, debounce & re-anchoring |
+| 05 | [In-App Flyout & App Window Dashboard UI](05-in-app-flyout-dashboard.md) | `FlyoutMenu.{h,cpp}`, `TodoStore.{h,cpp}`, `AppController.cpp` | Dual-mode Flyout ↔ resizable App Window host, tabbed Network + To-Do UI, subclassed `EDIT`, `Polyline` graphs, `TrackMouseEvent`, `HitTest`, `DragDetect`, debounce & re-anchoring |
 | 06 | [Registry Persistence & App Lifecycle](06-registry-config-and-lifecycle.md) | `ConfigManager.{h,cpp}`, `AppController.{h,cpp}` | RAII `RegKeyGuard`, `WndProc` `this`-bridging, named mutex, `WidgetDestroyAction` & clean `HWND` mode recreation, hidden sentinel window |
 | 07 | [CLI Command Center & ANSI TUI](07-cli-tui-and-ansi-dashboard.md) | `src/cli/*`, `include/netspeed/cli/*` | Ring buffer analytics, VT100 alternate screen, UTF-8 escapes, `Ctrl+C` RAII, non-blocking input |
-| 08 | [Testing, Resources & Build Packaging](08-testing-and-build-packaging.md) | `tests/*.cpp`, `resources/*`, `package.json`, `run_latest.bat` | Pure test seams, 32-bit DIB & ARGB pixel tests, isolated Registry/mutex tests, SemVer `build/vX.Y.Z/`, `.rc` manifest & VersionInfo |
+| 08 | [Testing, Resources & Build Packaging](08-testing-and-build-packaging.md) | `tests/*.cpp`, `resources/*`, `package.json`, `run_latest.bat` | Pure test seams, 32-bit DIB & ARGB pixel tests, isolated Registry/mutex tests, multi-size `.ico`, SemVer `build/vX.Y.Z/`, `.rc` manifest & VersionInfo |
 
 ---
 
@@ -35,7 +35,7 @@ This repository is a complete, production-grade **native C++17 + Win32 systems p
 | **RAII Resource Guards** | `MibTableGuard` (`TelemetryEngine.cpp`), `RegKeyGuard` (`ConfigManager.cpp`), `ConsoleSession` (`ConsoleSession.cpp`), `TempRegistryTreeGuard` (`test_config.cpp`) |
 | **Zero Steady-State Allocations** | Reusable `std::vector` buffers in `TelemetryEngine`; cached `backBufferDc_` / `HBRUSH` in `WidgetRenderer`; fixed-capacity ring in `DashboardStats` |
 | **C++ `this` Pointer in C Win32 Callbacks** | `StaticWndProc` (`WM_NCCREATE` + `GWLP_USERDATA`) in `AppController.cpp` and `FlyoutMenu.cpp` |
-| **Pure Functional Seams for Testing** | `IngestSample`, `ComputeDockedGeometry`, `ComputeRowLayout`, `PaintToDc`, `RenderArgbSurface`, `Sanitize`, `ReduceCommand`, `ClassifyWidgetDestroy`, `ParseCommand` |
+| **Pure Functional Seams for Testing** | `IngestSample`, `ComputeDockedGeometry`, `ComputeAppWindowRect`, `ComputeRowLayout`, `PaintToDc`, `RenderArgbSurface`, `Sanitize`, `ReduceCommand`, `ClassifyWidgetDestroy`, `ParseCommand` |
 | **Windows 10/11 Shell Resilience** | Hidden `sentinelHwnd_` + `TaskbarCreated` + 2 s recovery timer + clean `HWND` mode recreation (`AppController.cpp`) + `WS_EX_LAYERED` reset & stale-parent self-healing (`TaskbarDocker.cpp`) |
 
 ---

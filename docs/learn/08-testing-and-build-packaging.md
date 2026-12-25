@@ -3,15 +3,15 @@
 > **Previous**: [Chapter 7: CLI Command Center & ANSI TUI](07-cli-tui-and-ansi-dashboard.md) · **Back to Index**: [Learning Guide Index](README.md)
 
 ## Learning Objectives
-- Learn how to unit-test a native Win32 C++ codebase with **zero external test frameworks** (254 assertions across 8 suites).
+- Learn how to unit-test a native Win32 C++ codebase with **zero external test frameworks** (279 assertions across 8 suites).
 - Master the **Pure Functional Seam** and **Headless 32-bit DIB & ARGB Pixel Testing** patterns.
 - Learn safe OS-level testing via injectable Registry subkeys and PID-scoped named mutexes.
-- Understand Win32 application manifests (`PerMonitorV2`, `asInvoker`), `VS_VERSION_INFO` resources (`.rc`), SemVer `package.json` versioned builds (`build/vX.Y.Z/`), `run_latest.bat`, static library layering in `CMakeLists.txt`, and MSVC vs. MinGW/TDM-GCC packaging.
+- Understand Win32 application manifests (`PerMonitorV2`, `asInvoker`), multi-resolution `.ico` icons (`IDI_APP_ICON`), `VS_VERSION_INFO` resources (`.rc`), SemVer `package.json` versioned builds (`build/vX.Y.Z/`), `run_latest.bat`, static library layering in `CMakeLists.txt`, and MSVC vs. MinGW/TDM-GCC packaging.
 
 ## Files Covered
 - `tests/test_main.cpp` and `tests/test_*.cpp` (all 8 suites)
 - `package.json`, `run_latest.bat`, `scripts/build_release.ps1`
-- `resources/resource.h`, `resources/NetSpeedTaskbar.manifest`, `resources/NetSpeedTaskbar.rc`, `resources/netspeed-ctl.rc`
+- `resources/resource.h`, `resources/NetSpeedTaskbar.ico`, `resources/NetSpeedTaskbar.manifest`, `resources/NetSpeedTaskbar.rc`, `resources/netspeed-ctl.rc`
 - `CMakeLists.txt`, `CMakePresets.json`, `Makefile`, `scripts/build_mingw.ps1`, `scripts/build_msvc.bat`
 
 ---
@@ -27,14 +27,14 @@ flowchart TD
     Core --> Gui["NetSpeedTaskbar.exe<br/>(WIN32 GUI + NetSpeedTaskbar.rc)"]
     Core --> CliCore
     CliCore --> Cli["netspeed-ctl.exe<br/>(CONSOLE + netspeed-ctl.rc)"]
-    CliCore --> Tests["netspeed_tests.exe<br/>(8 Test Suites, 254 Assertions)"]
+    CliCore --> Tests["netspeed_tests.exe<br/>(8 Test Suites, 279 Assertions)"]
 ```
 
 ---
 
 ## Annotated Code Walkthrough
 
-### 1. Four Testing Patterns Used Across Our 254 Assertions
+### 1. Four Testing Patterns Used Across Our 279 Assertions
 
 Win32 GUI apps are notoriously hard to unit test—unless you design clean **seams** into every module:
 
@@ -71,7 +71,11 @@ Notice two classic Win32 bitmap gotchas handled here:
 1. **`biHeight = -h`**: Positive height in Win32 DIBs is *bottom-up* (row 0 is the bottom of the image!). Setting negative height makes memory layout intuitive top-down (`pixels[y * width + x]`).
 2. **BGRA Byte Order**: 32-bit Win32 `BI_RGB` pixels store Blue in the lowest byte, then Green, then Red (`0x00RRGGBB` in little-endian `uint32_t`), whereas `RGB(r, g, b)` packs Red in the lowest byte!
 
-### 2. Win32 Manifest & `VS_VERSION_INFO` Packaging (`resources/`)
+### 2. Win32 Manifest, Multi-Resolution `.ico` & `VS_VERSION_INFO` Packaging (`resources/`)
+
+**Multi-Resolution Windows App Icon (`resources/NetSpeedTaskbar.ico`):**
+- Packs 7 standard sizes (`16`, `24`, `32`, `48`, `64`, `128`, `256` px, PNG-in-ICO with smooth Windows 11 rounded corners) so Windows selects the sharpest size automatically across File Explorer tiles, taskbar buttons, Alt+Tab, and small 16×16 window title bars.
+- Embedded with the lowest icon resource ID (`IDI_APP_ICON = 101`) in both `NetSpeedTaskbar.rc` and `netspeed-ctl.rc` (Windows Explorer always picks the lowest-ID `RT_GROUP_ICON` as the executable's icon), and loaded via `LoadImageW(..., LR_SHARED)` for `WNDCLASSEXW::hIcon`/`hIconSm` and `WM_SETICON` (`ICON_BIG`/`ICON_SMALL`).
 
 **Application Manifest (`resources/NetSpeedTaskbar.manifest`):**
 - `<requestedExecutionLevel level="asInvoker" uiAccess="false" />`: Tells Windows UAC to launch as a normal standard user (no admin prompt).
@@ -97,7 +101,7 @@ Notice two classic Win32 bitmap gotchas handled here:
 | **Resource Defines** | `rc /DNDEBUG ...` | `windres -D NDEBUG ...` *(space after `-D`!)* |
 | **Defender Heuristics** | Cleanest for local unsigned builds | Unsigned `-mwindows` + static MinGW runtime may require a local `build\` exclusion in Windows Security |
 
-### 4. SemVer `package.json`, Versioned `build/vX.Y.Z/` Automation & `run_latest.bat` (`v1.1.1`)
+### 4. SemVer `package.json`, Versioned `build/vX.Y.Z/` Automation & `run_latest.bat` (`v1.2.1`)
 
 `package.json` serves as the single source of truth for app metadata and SemVer version (`MAJOR.MINOR.PATCH`). Running `scripts/build_release.ps1`:
 1. Reads (and optionally bumps via `-Bump patch|minor|major`) `version` in `package.json`.
@@ -117,12 +121,12 @@ To launch the latest built version without updating paths or shortcuts after eac
 | :--- | :--- | :--- |
 | **Writing unit tests against production `HKCU\Software\NetSpeedTaskbar`** | Running tests overwrites or deletes the developer's real app settings! | Injects a PID-scoped test subkey + RAII `TempRegistryTreeGuard` calling `RegDeleteTreeW`. |
 | **Forgetting `/MANIFEST:NO` on MSVC with `.rc` manifest** | Linker fails with `CVTRES : fatal error CVT1100: duplicate resource type:MANIFEST`. | Both `CMakeLists.txt` and `scripts/build_msvc.bat` explicitly pass `/MANIFEST:NO`. |
-| **Testing `netspeed_core` only via manual GUI clicking** | Easy to miss subtle DPI, rounding, or multi-monitor bugs. | 254 automated assertions run in `< 0.5 s` via `scripts\build_release.ps1 -RunTests` or `ctest`. |
+| **Testing `netspeed_core` only via manual GUI clicking** | Easy to miss subtle DPI, rounding, or multi-monitor bugs. | 279 automated assertions run in `< 0.5 s` via `scripts\build_release.ps1 -RunTests` or `ctest`. |
 
 ---
 
 ## Hands-On Exercises
 
-1. **Run the Full Suite & Inspect Output**: Execute `powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -RunTests` and read the `[PASS]` lines for all 8 suites plus `build\v1.1.1\build-info.json`.
+1. **Run the Full Suite & Inspect Output**: Execute `powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -RunTests` and read the `[PASS]` lines for all 8 suites plus `build\v1.2.1\build-info.json`.
 2. **Bump a Version Automatically**: Try `powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Bump patch -RunTests` (or inspect `scripts/build_release.ps1`) and see how `package.json`, `resources/resource.h`, `CMakeLists.txt`, and `build/vX.Y.Z/` stay synchronized automatically—then launch with `.\run_latest.bat`.
 3. **Write Your First New Test**: Add a new test case to `tests/test_telemetry.cpp` verifying `TelemetryEngine::FormatSpeed(1.5 * 1024 * 1024 * 1024, SpeedUnit::BytesPerSec)` returns `L"1.5 GB/s"`, then rebuild and run `netspeed_tests.exe`!

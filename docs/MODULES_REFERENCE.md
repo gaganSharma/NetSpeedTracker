@@ -1,6 +1,6 @@
 # NetSpeedTaskbar — Technical Module & Testing Reference
 
-Engineering reference for the implemented C++17 modules, runtime architecture, Win32 packaging, and 254-assertion test suite.
+Engineering reference for the implemented C++17 modules, runtime architecture, Win32 packaging, and 279-assertion test suite.
 For the original design specification, ERD, and Architecture Decision Records, see [NetSpeedTaskbar — Software Architecture & Design Document (SADD).md](NetSpeedTaskbar%20%E2%80%94%20Software%20Architecture%20%26%20Design%20Document%20%28SADD%29.md).
 
 ---
@@ -68,10 +68,12 @@ flowchart TD
   - Applies Windows 11 `DWMWA_WINDOW_CORNER_PREFERENCE` (`33` → `DWMWCP_ROUND`) and `DWMWA_USE_IMMERSIVE_DARK_MODE` (`20`) in Floating mode.
 
 ### `FlyoutMenu` (`include/netspeed/ui/FlyoutMenu.h`) & `TodoStore` (`include/netspeed/todo/TodoStore.h`)
-- **Tabbed Win32 + DWM Flyout**: Topmost borderless `WS_POPUP | WS_CLIPCHILDREN | WS_EX_TOOLWINDOW | WS_EX_TOPMOST` with Windows 11 rounded corners, Light/Dark palettes, Per-Monitor DPI scaling (`304×336` @ 96 DPI), and a top **Network | To-Do** tab bar whose active selection persists via `ConfigManager` (`LastActiveTab`).
-- **Network Tab**: Shares `cli::DashboardStats` (60-sample rolling ring) with `netspeed-ctl` to display live Download/Upload cards and a dual-series 60-second GDI polyline graph plus quick toggles.
-- **To-Do Tab**: Includes an **`Add+`** button opening a subclassed native Win32 `EDIT` control (`ES_AUTOHSCROLL`, 1,024-char limit, themed via `WM_CTLCOLOREDIT`), **`Enter` / `✔`** top-insertion into `TodoStore` (`%LOCALAPPDATA%\NetSpeedTaskbar\todos.tsv` escaped UTF-8 TSV), scrollable checkbox list (`WM_MOUSEWHEEL`), strikethrough completed items, hover delete (`×`), and **Clear Done**.
-- **Interactive Controls & UX**: Pure `ComputeAnchorPosition`, `ComputeLayout`, `ComputeTodoRows`, and `HitTest`, with `WA_INACTIVE` / `Esc` auto-dismissal and `WasJustDismissed()` click-toggle debounce.
+- **Dual-Mode Win32 + DWM Dashboard (`Flyout` ↔ `AppWindow`)**:
+  - Hosts either a compact borderless anchored **Widget Flyout** (`WS_POPUP | WS_CLIPCHILDREN`, `WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, `304×336` @ 96 DPI, `WA_INACTIVE` auto-dismiss) or a full resizable **Application Window** (`WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN`, `WS_EX_APPWINDOW`, `520×420` default / `340×360` min via `WM_GETMINMAXINFO`, taskbar & Alt+Tab presence, native app icon via `WM_SETICON`, persistent bounds on `WM_EXITSIZEMOVE`/`WM_CLOSE`, and `WM_CLOSE` hide-without-quit).
+  - Cleanly recreates the host `HWND` in `CreateHostWindow(DashboardMode)` on mode transitions (`ToggleDashboardMode` header button **`↗ Window`** / **`↙ Flyout`** or context menu `IDM_DASHBOARD_FLYOUT` / `IDM_DASHBOARD_APPWINDOW`), sharing 100% of live state, painting, hit-testing, and persisted `LastActiveTab`.
+- **Network Tab**: Shares `cli::DashboardStats` (60-sample rolling ring) with `netspeed-ctl` to display live Download/Upload cards and a responsive dual-series 60-second GDI polyline graph (flexes vertically as the App Window resizes) plus quick toggles.
+- **To-Do Tab**: Includes an **`Add+`** button opening a subclassed native Win32 `EDIT` control (`ES_AUTOHSCROLL`, 1,024-char limit, themed via `WM_CTLCOLOREDIT`), **`Enter` / `✔`** top-insertion into `TodoStore` (`%LOCALAPPDATA%\NetSpeedTaskbar\todos.tsv` escaped UTF-8 TSV), scrollable checkbox list (`WM_MOUSEWHEEL`) filling available vertical height, strikethrough completed items, hover delete (`×`), and **Clear Done**.
+- **Pure Testable Helpers**: `ComputeAnchorPosition`, `ComputeAppWindowRect`, `ComputeLayout`, `ComputeTodoRows`, and `HitTest`, plus `WasJustDismissed()` Flyout click-toggle debounce.
 
 ### `ConfigManager` (`include/netspeed/config/ConfigManager.h`)
 - **RAII & Isolation**: Wraps all `HKEY` handles in `RegKeyGuard` and accepts an optional Registry key override in its constructor (defaulting to `HKCU\Software\NetSpeedTaskbar`) for isolated unit testing.
@@ -100,16 +102,17 @@ flowchart TD
 
 | File | Purpose |
 | :--- | :--- |
-| `resources/resource.h` | Shared version numbers (auto-synced from `package.json`, currently `1.1.1.0`), `CompanyName`, `ProductName`, `LegalCopyright`, `Comments`, and context-menu command IDs (`IDM_*`). |
+| `resources/resource.h` | Shared version numbers (auto-synced from `package.json`, currently `1.2.1.0`), `IDI_APP_ICON` (`101`), `CompanyName`, `ProductName`, `LegalCopyright`, `Comments`, and context-menu command IDs (`IDM_*`, including `IDM_DASHBOARD_FLYOUT` & `IDM_DASHBOARD_APPWINDOW`). |
+| `resources/NetSpeedTaskbar.ico` | 7-size multi-resolution Windows 11 rounded-square app icon (`16`, `24`, `32`, `48`, `64`, `128`, `256` px, PNG-in-ICO). |
 | `resources/NetSpeedTaskbar.manifest` | Declares `asInvoker` UAC execution level, Windows 10/11 OS compatibility GUID, and `PerMonitorV2` DPI awareness. |
-| `resources/NetSpeedTaskbar.rc` | Embeds `NetSpeedTaskbar.manifest` (`1 24`) and full `VS_VERSION_INFO` into `NetSpeedTaskbar.exe` (with automatic `VS_FF_DEBUG` in debug builds). |
-| `resources/netspeed-ctl.rc` | Embeds full `VS_VERSION_INFO` into `netspeed-ctl.exe`. |
+| `resources/NetSpeedTaskbar.rc` | Embeds `NetSpeedTaskbar.ico` (`IDI_APP_ICON`), `NetSpeedTaskbar.manifest` (`1 24`), and full `VS_VERSION_INFO` into `NetSpeedTaskbar.exe` (with automatic `VS_FF_DEBUG` in debug builds). |
+| `resources/netspeed-ctl.rc` | Embeds `NetSpeedTaskbar.ico` (`IDI_APP_ICON`) and full `VS_VERSION_INFO` into `netspeed-ctl.exe`. |
 
 ---
 
 ## 4. Testing Architecture (`tests/`)
 
-Zero-dependency C++17 test runner (`build\vX.Y.Z\netspeed_tests.exe`, also registered via CTest as `NetSpeedUnitTests`) executing **254 assertions** across 8 focused suites:
+Zero-dependency C++17 test runner (`build\vX.Y.Z\netspeed_tests.exe`, also registered via CTest as `NetSpeedUnitTests`) executing **279 assertions** across 8 focused suites:
 
 | Suite File | Assertions | Coverage Highlights |
 | :--- | :---: | :--- |
@@ -117,7 +120,7 @@ Zero-dependency C++17 test runner (`build\vX.Y.Z\netspeed_tests.exe`, also regis
 | `tests/test_cli.cpp` | 38 | `DashboardStats` ring wrap-around/peaks/totals/reset, `SparklineRenderer` Unicode/ASCII scaling & full-frame assertions, CLI flag & interactive command parsing, JSON snapshot formatting. |
 | `tests/test_taskbar.cpp` | 40 | DPI scaling (`96`–`192`), bottom/top/vertical/thin/negative-coordinate/empty-tray docked geometry, floating work-area clamping, change detection, ADR-001 fallback, read-only `Shell_TrayWnd` smoke check. |
 | `tests/test_renderer.cpp` | 40 | Light/Dark palette invariants, DPI font heights, two-column row layout & text splitting, real 32-bit DIB pixel tests, back-buffer reuse, and `RenderArgbSurface` verifying Docked `alpha = 1` full-container clickability & text alpha. |
-| `tests/test_flyout.cpp` | 31 | DPI scaling, bottom/top monitor work-area anchor clamping, Network & To-Do tab hit-testing (`Add+`, `✔`, checkbox toggle, delete), Light/Dark palettes, and 32-bit DIB rendering for both tabs. |
+| `tests/test_flyout.cpp` | 46 | DPI scaling, bottom/top monitor work-area anchor clamping, `ComputeAppWindowRect` centering/min-size/work-area clamping, responsive App Window graph & list expansion, Network & To-Do tab hit-testing (`↗ Window`/`↙ Flyout`, `Add+`, `✔`, checkbox toggle, delete), Light/Dark palettes, and 32-bit DIB rendering for Flyout & App Window modes. |
 | `tests/test_todo.cpp` | 21 | Whitespace trimming, empty rejection, top-insertion ordering, 300-char long-text & escaped-character serialization, disk save/load round-trip, toggle, delete, and `ClearCompleted`. |
-| `tests/test_config.cpp` | 15 | `Sanitize` clamping/enum normalization (including `LastActiveTab`) & negative coordinates, `Equals` diff detection, isolated PID-scoped HKCU round-trip tests with RAII `RegDeleteTreeW` cleanup. |
-| `tests/test_app.cpp` | 19 | `ReduceCommand` transitions & no-ops, `ResolveEffectiveMode`, `ShouldExitOnWidgetDestroy`, `ClassifyWidgetDestroy` (exit vs. mode-switch recreate vs. explorer recovery), and live Win32 single-instance named-mutex mutual exclusion. |
+| `tests/test_config.cpp` | 22 | `Sanitize` clamping/enum normalization (`LastActiveTab`, `DashboardMode`, `AppWindowWidth/Height`) & negative coordinates, `Equals` diff detection, isolated PID-scoped HKCU round-trip tests with RAII `RegDeleteTreeW` cleanup. |
+| `tests/test_app.cpp` | 22 | `ReduceCommand` transitions & no-ops (including `IDM_DASHBOARD_FLYOUT`/`IDM_DASHBOARD_APPWINDOW`), `ResolveEffectiveMode`, `ShouldExitOnWidgetDestroy`, `ClassifyWidgetDestroy` (exit vs. mode-switch recreate vs. explorer recovery), and live Win32 single-instance named-mutex mutual exclusion. |
