@@ -186,13 +186,14 @@ Win32's built-in `DragDetect(hwnd, pt)` captures the mouse momentarily and watch
 
 ---
 
-## Upgrade Note (`v1.1.0`–`v1.1.1`): Tabbed To-Do Dashboard, Subclassed Native `EDIT` Input & Flyout Re-Anchoring
+## Upgrade Notes (`v1.1.0`–`v1.2.1`): Tabbed To-Do Dashboard, Subclassed `EDIT` & Flyout ↔ Application Window Mode Switch
 
-In `v1.1.0`, `FlyoutMenu` expanded from a single Network panel into a **2-tab dashboard (`Network` | `To-Do`)** backed by `TodoStore` (`include/netspeed/todo/TodoStore.h` / `src/todo/TodoStore.cpp`):
-- **Persisted Last Active Tab**: Switching tabs updates `UserConfiguration::lastActiveTab` and saves `LastActiveTab` (`REG_DWORD`) to `HKCU\Software\NetSpeedTaskbar` so the next popup restores your active tab.
-- **Native Long-Text Input**: Clicking **`Add+`** reveals a child Win32 `EDIT` control (`ES_AUTOHSCROLL`, 1,024-char limit) subclassed via `EditSubclassProc` so `Enter` commits the task to the **top** of `TodoStore` (same as clicking **`✔`**) and `Esc` cancels without closing the flyout. `WM_CTLCOLOREDIT` styles the textbox to match Dark/Light themes seamlessly.
-- **Scrollable Checkbox List**: `ComputeTodoRows()` computes clipped row/checkbox/delete rects adjusted by `WM_MOUSEWHEEL`, rendering wrapped 2-line long task text and strikethrough fonts (`strikeFont_`) for completed items.
-- **Smooth Re-Anchoring on Mode Switch (`v1.1.1`)**: Clicking **Docked** or **Floating** inside the flyout invokes `AppController::ReanchorFlyout()` after recreating the widget `HWND`, immediately re-anchoring the open flyout above the widget's new taskbar or floating coordinates instead of leaving it stranded at the old location.
+- **2-Tab Dashboard & To-Do Store (`v1.1.0`)**: `FlyoutMenu` expanded into a **Network | To-Do** dashboard backed by `TodoStore` (`include/netspeed/todo/TodoStore.h` / `src/todo/TodoStore.cpp`). Switching tabs saves `LastActiveTab` (`REG_DWORD`) to `HKCU\Software\NetSpeedTaskbar`. Clicking **`Add+`** opens a child Win32 `EDIT` control (`ES_AUTOHSCROLL`, 1,024-char limit, themed via `WM_CTLCOLOREDIT`) subclassed by `EditSubclassProc` so `Enter` or **`✔`** inserts the task at index `0` (top) and `Esc` cancels input. `ComputeTodoRows()` drives the mouse-wheel scrollable checkbox list with strikethrough fonts (`strikeFont_`) and hover delete (`×`).
+- **Smooth Re-Anchoring on Widget Mode Switch (`v1.1.1`)**: Clicking **Docked** or **Floating** inside the flyout invokes `AppController::ReanchorFlyout()` after recreating the widget `HWND`, immediately re-anchoring the open flyout above the widget's new coordinates (or keeping the standalone App Window stationary while updating its state).
+- **Widget Flyout ↔ Application Window Mode Switch (`v1.2.0`–`v1.2.1`)**:
+  - **Why recreate `hwnd_` in `CreateHostWindow(DashboardMode)` instead of mutating `GWL_STYLE` in place?** Switching a live window between `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST` and `WS_OVERLAPPEDWINDOW | WS_EX_APPWINDOW` via `SetWindowLongPtrW` causes Shell taskbar-button bugs and stale DWM non-client frame metrics. Destroying and recreating `hwnd_` (and its child `editHwnd_`) guarantees native Minimize/Maximize/Close chrome, taskbar & Alt+Tab presence, Snap Layouts, and crisp `WM_SETICON` title-bar/taskbar icons (`IDI_APP_ICON`) while reusing 100% of `PaintToDc`, `ComputeLayout`, `HitTest`, and `EditSubclassProc`.
+  - **Responsive Layout (`ComputeLayout` + `WM_SIZE` + `WM_GETMINMAXINFO`)**: The Network tab's `graphCard` and the To-Do tab's `todoListRect` flex vertically to fill the resized client area, while `WM_GETMINMAXINFO` enforces DPI-scaled minimum dimensions (`340×360` @ 96 DPI).
+  - **Non-Destructive Close & Persistence**: In `AppWindow` mode, `WM_ACTIVATE(WA_INACTIVE)` is ignored (stays open beside other apps), `WM_CLOSE` saves outer bounds via `NotifyAppWindowBounds()` (skipping minimized `-32000` / maximized states) and calls `Hide()` instead of terminating the taskbar widget, and `ComputeAppWindowRect()` centers on first launch (`kUnsetWindowCoord`) or clamps saved coordinates inside the nearest monitor's `rcWork`.
 
 ## Hands-On Exercises
 

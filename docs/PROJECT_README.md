@@ -18,7 +18,7 @@ NetSpeedWidget/
 │   ├── PROJECT_README.md        # This developer & project guide
 │   ├── USER_GUIDE.md            # End-user guide, Registry settings & troubleshooting
 │   ├── CLI_REFERENCE.md         # netspeed-ctl subcommands, TUI hotkeys & JSON schema
-│   ├── MODULES_REFERENCE.md     # Deep C++17 module internals & 254-assertion test suite
+│   ├── MODULES_REFERENCE.md     # Deep C++17 module internals & 279-assertion test suite
 │   └── NetSpeedTaskbar — Software Architecture & Design Document (SADD).md
 ├── include/netspeed/
 │   ├── core/
@@ -35,8 +35,8 @@ NetSpeedWidget/
 │   ├── taskbar/
 │   │   └── TaskbarDocker.h      # Shell_TrayWnd / TrayNotifyWnd docking & TaskbarCreated recovery
 │   ├── ui/
-│   │   ├── WidgetRenderer.h     # DPI-scaled GDI rendering, double-buffering, theme palettes
-│   │   └── FlyoutMenu.h         # Native Win32/DWM in-app flyout dashboard & quick controls
+│   │   ├── WidgetRenderer.h     # DPI-scaled GDI/ARGB rendering, double-buffering, theme palettes
+│   │   └── FlyoutMenu.h         # Unified Win32/DWM dashboard host (Widget Flyout & App Window modes)
 │   ├── app/
 │   │   └── AppController.h      # wWinMain lifecycle, single-instance mutex, WndProc, timer, menus
 │   └── cli/
@@ -46,15 +46,16 @@ NetSpeedWidget/
 │       └── CommandCenter.h      # CLI arg parser, interactive command bar, 1 Hz dashboard loop
 ├── src/                         # Module implementations mirroring include/netspeed/ (plus src/cli/main_cli.cpp)
 ├── resources/
-│   ├── resource.h               # Menu IDs & shared VersionInfo macros
+│   ├── resource.h               # Menu IDs, IDI_APP_ICON & shared VersionInfo macros
+│   ├── NetSpeedTaskbar.ico      # 7-size (16–256 px) Windows 11 rounded-square app icon
 │   ├── NetSpeedTaskbar.manifest # PerMonitorV2 DPI awareness + asInvoker UAC manifest
-│   ├── NetSpeedTaskbar.rc       # Embedded manifest & VS_VERSION_INFO for NetSpeedTaskbar.exe
-│   └── netspeed-ctl.rc          # Embedded VS_VERSION_INFO for netspeed-ctl.exe
+│   ├── NetSpeedTaskbar.rc       # Embedded app icon, manifest & VS_VERSION_INFO for NetSpeedTaskbar.exe
+│   └── netspeed-ctl.rc          # Embedded app icon & VS_VERSION_INFO for netspeed-ctl.exe
 ├── scripts/
 │   ├── build_release.ps1        # SemVer version sync + bump + versioned build/vX.Y.Z/ pipeline
 │   ├── build_mingw.ps1          # Direct MinGW / TDM-GCC PowerShell build (defaults to build/vX.Y.Z/)
 │   └── build_msvc.bat           # Direct MSVC x64 Release build (outputs to build/vX.Y.Z/msvc/)
-└── tests/                       # Zero-dependency C++17 unit tests (8 suites, 254 assertions)
+└── tests/                       # Zero-dependency C++17 unit tests (8 suites, 279 assertions)
 ```
 
 ## Module Map
@@ -66,7 +67,7 @@ NetSpeedWidget/
 | **TelemetryEngine** | `include/netspeed/telemetry/TelemetryEngine.h` · `src/telemetry/TelemetryEngine.cpp` | `GetIfTable2` polling, physical hardware NIC filtering, anomaly clamping (`elapsedSec > 5.0` or counter reset), unit formatting |
 | **TaskbarDocker** | `include/netspeed/taskbar/TaskbarDocker.h` · `src/taskbar/TaskbarDocker.cpp` | `Shell_TrayWnd` / `TrayNotifyWnd` geometry sync (`SWP_NOACTIVATE`), `WS_CHILD` / `WS_POPUP` switching with `WS_EX_LAYERED` reset around `SetParent`, `TaskbarCreated` recovery |
 | **WidgetRenderer** | `include/netspeed/ui/WidgetRenderer.h` · `src/ui/WidgetRenderer.cpp` | DPI-scaled `ANTIALIASED_QUALITY` fonts, cached 32-bit premultiplied ARGB `UpdateLayeredWindow` (`alpha = 1` Docked hit-testable background), `PaintToDc` fallback, Light/Dark palettes, DWM corners |
-| **FlyoutMenu** | `include/netspeed/ui/FlyoutMenu.h` · `src/ui/FlyoutMenu.cpp` | Native Win32/DWM tabbed flyout dashboard (Network live graph + To-Do checklist with `Add+` input) |
+| **FlyoutMenu** | `include/netspeed/ui/FlyoutMenu.h` · `src/ui/FlyoutMenu.cpp` | Unified Win32/DWM tabbed dashboard supporting both compact anchored **Widget Flyout** and resizable **Application Window** modes (responsive Network graph + To-Do checklist with `Add+` input) |
 | **TodoStore** | `include/netspeed/todo/TodoStore.h` · `src/todo/TodoStore.cpp` | Persistent UTF-8 To-Do store (`%LOCALAPPDATA%\NetSpeedTaskbar\todos.tsv`), top-insertion & lossless escaping |
 | **Data Model** | `include/netspeed/model/Types.h` | `UserConfiguration`, `WidgetWindowState`, `DisplayContext`, `NetworkAdapterInfo`, `AdapterReading`, `TelemetrySnapshot`, `FormattedSpeeds` |
 | **CLI Command Center (`netspeed-ctl`)** | `include/netspeed/cli/*.h` · `src/cli/*.cpp` | Live 1 Hz ANSI telemetry dashboard (`DashboardStats`, `SparklineRenderer`, `ConsoleSession`, `CommandCenter`), interactive command bar, and `snapshot`/`status` CLI subcommands |
@@ -127,7 +128,7 @@ scripts\build_msvc.bat
 
 ## Testing & Code Style
 
-- **Unit Tests**: Zero-dependency C++17 test runner (`tests/test_main.cpp`) covering 8 suites (**254 assertions**): `test_telemetry.cpp`, `test_cli.cpp`, `test_taskbar.cpp`, `test_renderer.cpp` (DIB + ARGB `alpha = 1` hit-test checks), `test_flyout.cpp` (Network & To-Do tabs, hit-testing, DIB checks), `test_todo.cpp` (top-insert, long text, disk round-trip), `test_config.cpp` (isolated HKCU round-trips + `LastActiveTab`), and `test_app.cpp` (command reducer, `ClassifyWidgetDestroy` lifecycle classification, & single-instance mutex). See [MODULES_REFERENCE.md](MODULES_REFERENCE.md#4-testing-architecture-tests) for details.
+- **Unit Tests**: Zero-dependency C++17 test runner (`tests/test_main.cpp`) covering 8 suites (**279 assertions**): `test_telemetry.cpp`, `test_cli.cpp`, `test_taskbar.cpp`, `test_renderer.cpp` (DIB + ARGB `alpha = 1` hit-test checks), `test_flyout.cpp` (Network & To-Do tabs, Flyout & responsive App Window layout/clamping/hit-testing, DIB checks), `test_todo.cpp` (top-insert, long text, disk round-trip), `test_config.cpp` (isolated HKCU round-trips including `LastActiveTab`, `DashboardMode`, & `AppWindow` bounds), and `test_app.cpp` (command reducer, `ClassifyWidgetDestroy` lifecycle classification, & single-instance mutex). See [MODULES_REFERENCE.md](MODULES_REFERENCE.md#4-testing-architecture-tests) for details.
 - **Formatting**: Controlled by `.clang-format` (Google-based style, C++17, 4-space indent, 100-column limit).
 - **Warnings**: Keep builds warning-free under `/W4` (MSVC) and `-Wall -Wextra -Wpedantic` (MinGW/GCC).
 

@@ -24,7 +24,7 @@ Run the latest version automatically via `run_latest.bat` (which reads `version`
 .\run_latest.bat
 
 # Or launch a specific versioned binary directly
-Start-Process .\build\v1.1.1\NetSpeedTaskbar.exe
+Start-Process .\build\v1.2.1\NetSpeedTaskbar.exe
 ```
 
 - **Single-Instance Guard**: `NetSpeedTaskbar` acquires a named mutex (`Local\NetSpeedTaskbar_SingleInstance`). Launching a second copy exits immediately without opening a duplicate widget.
@@ -49,16 +49,21 @@ Start-Process .\build\v1.1.1\NetSpeedTaskbar.exe
 
 ---
 
-## 4. In-App Flyout Dashboard & Context Menu
+## 4. Tabbed Dashboard (Widget Flyout & App Window) & Context Menu
 
-### In-App Tabbed Flyout Dashboard *(Left-Click Anywhere on Widget)*
-Left-click anywhere inside the taskbar widget container (or quick-click without dragging in Floating mode) — or choose **Open Dashboard Flyout** from the right-click menu — to open the native Windows 11-style flyout anchored cleanly above or below the widget.
+### Opening & Switching Dashboard Modes *(Left-Click Anywhere on Widget)*
+Left-click anywhere inside the taskbar widget container (or quick-click without dragging in Floating mode) — or choose **Open Dashboard** from the right-click menu — to open the live dashboard.
 
-The top **Tab Bar (`Network` | `To-Do`)** switches between two views, and **automatically saves your last active tab** so the next popup (and next app launch) opens straight to the tab you were using:
+Use the top-right header button (**`↗ Window`** / **`↙ Flyout`**) or the widget's right-click menu to switch anytime between two presentation modes (your choice is saved automatically):
+
+- **Widget Flyout Mode *(Default)***: Compact `304×336` borderless rounded popup anchored cleanly above or below the widget; auto-dismisses when clicking outside or pressing `Esc`.
+- **Application Window Mode**: Full resizable native Windows desktop window (`WS_OVERLAPPEDWINDOW`) with the NetSpeedTaskbar app icon, Minimize / Maximize / Close title bar, Windows taskbar & Alt+Tab entry, responsive resizing for the 60-second Network graph and To-Do list, and **no auto-dismiss** so you can keep it open beside other apps. Closing the window (`×`) hides it while keeping the taskbar widget running; its position and size are restored automatically next time you open it.
+
+The top **Tab Bar (`Network` | `To-Do`)** switches between two views, and **automatically saves your last active tab** so the next open (and next app launch) opens straight to the tab you were using:
 
 #### Tab 1: **Network**
 - **Live Throughput Cards**: Side-by-side **Download (`↓`)** and **Upload (`↑`)** cards showing current speed, session peak, and cumulative transferred volume.
-- **Live 60-Second Graph**: Real-time auto-scaled polyline graph of recent Download (blue) and Upload (green) throughput.
+- **Live 60-Second Graph**: Real-time auto-scaled polyline graph of recent Download (blue) and Upload (green) throughput (expands fluidly in Application Window mode).
 - **Quick Controls**: Segmented toggles for **Docked / Floating** and **B/s / bps**, plus **Reset Stats** and **Exit**.
 
 #### Tab 2: **To-Do**
@@ -67,7 +72,7 @@ The top **Tab Bar (`Network` | `To-Do`)** switches between two views, and **auto
 - **Checkbox List**: Click any checkbox or task row to toggle completion (checked tasks display a checkmark and strikethrough style); hover a row to reveal the **`×`** delete button; scroll long lists with the mouse wheel; use **Clear Done** to remove completed items.
 - **Automatic Persistence**: Tasks are saved automatically in `%LOCALAPPDATA%\NetSpeedTaskbar\todos.tsv`.
 
-- **Dismissal**: Click anywhere outside the flyout, click the widget again, or press `Esc`.
+- **Dismissal**: In **Flyout** mode, click anywhere outside, click the widget again, or press `Esc`. In **App Window** mode, click `×` or click the widget while focused to hide (the taskbar widget keeps running); click **Exit** to quit the full app.
 
 ### Context Menu & Keyboard Controls *(Right-Click / `Shift+F10`)*
 
@@ -75,7 +80,9 @@ Right-click the widget (or press `Shift+F10` / the Menu key when focused) to ope
 
 | Menu Item | Action |
 | :--- | :--- |
-| **Open Dashboard Flyout** | Opens the live in-app flyout dashboard anchored to the widget. |
+| **Open Dashboard** | Opens the live dashboard in your selected mode (Widget Flyout or App Window). |
+| **Dashboard: Widget Flyout** | Switches the dashboard to compact anchored Flyout mode. |
+| **Dashboard: App Window** | Switches the dashboard to a standalone resizable Windows application window. |
 | **Docked in Taskbar** | Attaches the widget to `Shell_TrayWnd` next to the system tray. |
 | **Floating Window** | Switches to the draggable topmost translucent pill. |
 | **Bytes/sec (KB/s, MB/s)** | Displays IEC base-1024 byte throughput (`B/s`, `KB/s`, `MB/s`, `GB/s`). |
@@ -95,7 +102,12 @@ All preferences are stored as `REG_DWORD` values under **`HKCU\Software\NetSpeed
 | `FloatingPosX` | `REG_DWORD` | Signed 32-bit screen X | `100` | Last saved Floating X coordinate (supports negative multi-monitor coordinates). |
 | `FloatingPosY` | `REG_DWORD` | Signed 32-bit screen Y | `100` | Last saved Floating Y coordinate (supports negative multi-monitor coordinates). |
 | `RefreshIntervalMs` | `REG_DWORD` | `250` – `5000` (clamped) | `1000` | Telemetry polling interval in milliseconds. |
-| `LastActiveTab` | `REG_DWORD` | `0` = Network, `1` = To-Do | `0` | Default tab opened on next flyout popup. |
+| `LastActiveTab` | `REG_DWORD` | `0` = Network, `1` = To-Do | `0` | Default tab opened on next dashboard open. |
+| `DashboardMode` | `REG_DWORD` | `0` = Widget Flyout, `1` = App Window | `0` | Preferred dashboard window presentation style. |
+| `AppWindowX` | `REG_DWORD` | Signed 32-bit screen X (`INT32_MIN` = centered) | Unset | Last saved Application Window X coordinate (clamped to work area). |
+| `AppWindowY` | `REG_DWORD` | Signed 32-bit screen Y (`INT32_MIN` = centered) | Unset | Last saved Application Window Y coordinate (clamped to work area). |
+| `AppWindowWidth` | `REG_DWORD` | `340` – `2400` (clamped) | `520` | Last saved Application Window width in pixels. |
+| `AppWindowHeight` | `REG_DWORD` | `360` – `1600` (clamped) | `420` | Last saved Application Window height in pixels. |
 
 > **Note**: NetSpeedTaskbar does **not** touch `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` or register itself on startup.
 
@@ -105,7 +117,7 @@ If you want `NetSpeedTaskbar.exe` to start automatically when you sign in, use e
 
 1. **Startup Folder (`shell:startup`)** *(simplest)*:
    - Press `Win + R`, type `shell:startup`, and press **Enter**.
-   - Create a shortcut to `run_latest.bat` (automatically tracks future version bumps in `package.json`) or directly to `build\v1.1.1\NetSpeedTaskbar.exe`.
+   - Create a shortcut to `run_latest.bat` (automatically tracks future version bumps in `package.json`) or directly to `build\v1.2.1\NetSpeedTaskbar.exe`.
 
 2. **Task Scheduler** *(for delayed start or custom triggers)*:
    - Open **Task Scheduler** (`taskschd.msc`) → **Create Basic Task** → Trigger: **When I log on** → Action: **Start a program** → select `NetSpeedTaskbar.exe`.
@@ -140,11 +152,11 @@ Unsigned MinGW/TDM-GCC `-mwindows` binaries statically linked with `-static-libg
 - **Recommended**: Build with **MSVC** (`scripts\build_msvc.bat` or `cmake --preset msvc-release`), or add your local `build\` directory to **Windows Security → Virus & threat protection → Exclusions** during development.
 - Verify embedded metadata anytime via:
   ```powershell
-  (Get-Item .\build\v1.1.1\NetSpeedTaskbar.exe).VersionInfo | Format-List *
+  (Get-Item .\build\v1.2.1\NetSpeedTaskbar.exe).VersionInfo | Format-List *
   ```
 
 ### The widget did not launch when I double-clicked it
 Another instance of `NetSpeedTaskbar.exe` is likely already running (enforced by the single-instance mutex). Verify with:
 ```powershell
-.\build\v1.1.1\netspeed-ctl.exe status
+.\build\v1.2.1\netspeed-ctl.exe status
 ```

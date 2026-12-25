@@ -51,8 +51,8 @@ struct RegKeyGuard {
 ```
 Just like `MibTableGuard` in Chapter 2, `RegKeyGuard` guarantees `RegCloseKey` is never skipped on early error returns.
 
-**Negative Multi-Monitor Coordinates in `REG_DWORD`:**
-Windows Registry stores integer values as unsigned 32-bit `DWORD`s (`REG_DWORD`), yet a monitor positioned to the left of the primary display has negative X coordinates (e.g., `floatingPosX = -1280`).
+**Negative Multi-Monitor Coordinates & Sentinel Defaults in `REG_DWORD`:**
+Windows Registry stores integer values as unsigned 32-bit `DWORD`s (`REG_DWORD`), yet a monitor positioned to the left of the primary display has negative X coordinates (e.g., `floatingPosX = -1280` or `appWindowX = -900`), and `kUnsetWindowCoord = INT32_MIN` signals "center the App Window on first open".
 ```cpp
 // Writing:
 static_cast<DWORD>(static_cast<int32_t>(clean.floatingPosX))
@@ -60,7 +60,7 @@ static_cast<DWORD>(static_cast<int32_t>(clean.floatingPosX))
 // Reading:
 config.floatingPosX = static_cast<int>(static_cast<int32_t>(val));
 ```
-Going through fixed-width `int32_t` explicitly preserves two's-complement bit patterns across write and read, so `-1280` round-trips back to `-1280` identically!
+Going through fixed-width `int32_t` explicitly preserves two's-complement bit patterns across write and read, so negative coordinates and `kUnsetWindowCoord` round-trip identically! `ConfigManager` also persists `DashboardMode` (`Flyout` / `AppWindow`) and clamps `AppWindowWidth` (`[340, 2400]`) and `AppWindowHeight` (`[360, 1600]`) in `Sanitize()`.
 
 **Why no `CurrentVersion\Run` code?**
 By design, `ConfigManager` strictly reads/writes only `HKCU\Software\NetSpeedTaskbar` and never modifies Windows' `Run` keys; users opt into boot launch via `shell:startup` or Task Scheduler.
@@ -216,9 +216,9 @@ Notice how `recreatingWidget_` prevents `DestroyWindow` from triggering either a
 ### 6. Pure Command Reducer & Diff-Checked Saves (`ReduceCommand` & `SaveConfigIfDirty`)
 
 By moving menu state transitions into `static CommandOutcome ReduceCommand(UINT commandId, model::UserConfiguration& config) noexcept`:
-- Clicking `Docked` while already `Docked` returns `configChanged = false` (zero wasted Registry writes or repaints).
+- Clicking `Docked` while already `Docked` (or `App Window` while already in `AppWindow` mode) returns `configChanged = false` (zero wasted Registry writes or repaints).
 - `SaveConfigIfDirty()` compares `config_` against `lastSavedConfig_` via `ConfigManager::Equals()` so exiting or releasing a zero-movement drag skips touching the Registry altogether.
-- `tests/test_app.cpp` verifies every transition without opening a single popup menu!
+- `tests/test_app.cpp` verifies every transition (`IDM_MODE_*`, `IDM_UNIT_*`, `IDM_DASHBOARD_FLYOUT`, `IDM_DASHBOARD_APPWINDOW`, `IDM_EXIT`) without opening a single popup menu!
 
 ---
 
