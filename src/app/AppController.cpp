@@ -160,6 +160,17 @@ bool AppController::ShouldExitOnWidgetDestroy(bool userRequestedExit) noexcept {
     return userRequestedExit;
 }
 
+WidgetDestroyAction AppController::ClassifyWidgetDestroy(bool userRequestedExit,
+                                                         bool recreatingWidget) noexcept {
+    if (userRequestedExit) {
+        return WidgetDestroyAction::ExitApp;
+    }
+    if (recreatingWidget) {
+        return WidgetDestroyAction::IgnoreForRecreate;
+    }
+    return WidgetDestroyAction::RecoverExplorer;
+}
+
 bool AppController::RegisterWindowClasses(HINSTANCE instance) const {
     WNDCLASSEXW widgetClass{};
     widgetClass.cbSize        = sizeof(WNDCLASSEXW);
@@ -282,6 +293,56 @@ void AppController::RenderWidget() {
     }
 }
 
+bool AppController::RecreateWidgetWindowForMode() {
+    if (userRequestedExit_ || instance_ == nullptr) {
+        return false;
+    }
+
+    StopTelemetryTimer();
+
+    // Destroy the previous HWND cleanly so Win32/DWM allocates a fresh layered redirection
+    // surface for the target top-level (Floating) or child (Docked) hierarchy rather than
+    // mutating an already-composited WS_EX_LAYERED surface across a cross-process SetParent.
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
+        recreatingWidget_ = true;
+        DestroyWindow(windowState_.hwnd);
+        recreatingWidget_ = false;
+    }
+
+    windowState_.hwnd                = nullptr;
+    windowState_.parentHwnd          = nullptr;
+    windowState_.isAttachedToTaskbar = false;
+
+    if (!CreateWidgetWindow(instance_)) {
+        StartRecoveryTimer();
+        return false;
+    }
+
+    taskbarDocker_.RefreshTaskbarGeometry(displayContext_);
+    taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
+    renderer_.UpdateAppearance(
+        windowState_.hwnd, displayContext_.systemTheme, ResolveEffectiveMode(windowState_));
+    RenderWidget();
+
+    ShowWindow(windowState_.hwnd, SW_SHOWNOACTIVATE);
+    UpdateWindow(windowState_.hwnd);
+    StartTelemetryTimer();
+    return true;
+}
+
+void AppController::ReanchorFlyout() {
+    if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
+        RECT widgetRect{};
+        if (GetWindowRect(windowState_.hwnd, &widgetRect)) {
+            flyoutMenu_.ShowAnchored(widgetRect, BuildFlyoutViewModel());
+            return;
+        }
+    }
+    if (flyoutMenu_.IsVisible()) {
+        flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+    }
+}
+
 bool AppController::RecreateWidgetAfterExplorerRestart() {
     if (userRequestedExit_ || instance_ == nullptr) {
         return false;
@@ -368,11 +429,11 @@ void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
             break;
         case ui::FlyoutAction::ModeDocked:
             OnCommand(IDM_MODE_DOCKED);
-            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            ReanchorFlyout();
             break;
         case ui::FlyoutAction::ModeFloating:
             OnCommand(IDM_MODE_FLOATING);
-            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            ReanchorFlyout();
             break;
         case ui::FlyoutAction::UnitBytes:
             OnCommand(IDM_UNIT_BYTES);
@@ -527,10 +588,15 @@ void AppController::OnCommand(UINT commandId) {
         return;
     }
 
+    bool rendered = false;
     if (outcome.modeChanged) {
-        taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
-        renderer_.UpdateAppearance(
-            windowState_.hwnd, displayContext_.systemTheme, ResolveEffectiveMode(windowState_));
+        if (RecreateWidgetWindowForMode()) {
+            rendered = true;
+        } else {
+            taskbarDocker_.ApplyDisplayMode(windowState_, displayContext_, config_);
+            renderer_.UpdateAppearance(
+                windowState_.hwnd, displayContext_.systemTheme, ResolveEffectiveMode(windowState_));
+        }
     }
 
     if (outcome.unitChanged) {
@@ -540,7 +606,9 @@ void AppController::OnCommand(UINT commandId) {
 
     if (outcome.configChanged) {
         SaveConfigIfDirty();
-        RenderWidget();
+        if (!rendered) {
+            RenderWidget();
+        }
     }
 }
 
@@ -605,9 +673,18 @@ void AppController::OnPowerBroadcast(WPARAM powerEvent) {
 
 void AppController::OnWidgetDestroy() {
     StopTelemetryTimer();
+
+    const WidgetDestroyAction action = ClassifyWidgetDestroy(userRequestedExit_, recreatingWidget_);
+    if (action == WidgetDestroyAction::IgnoreForRecreate) {
+        windowState_.hwnd                = nullptr;
+        windowState_.parentHwnd          = nullptr;
+        windowState_.isAttachedToTaskbar = false;
+        return;
+    }
+
     flyoutMenu_.Hide();
 
-    if (ShouldExitOnWidgetDestroy(userRequestedExit_)) {
+    if (action == WidgetDestroyAction::ExitApp) {
         StopRecoveryTimer();
         if (!windowState_.isAttachedToTaskbar) {
             taskbarDocker_.CaptureFloatingPosition(windowState_, config_);

@@ -71,6 +71,7 @@ void TestReduceCommand() {
 
 void TestLifecycleHelpers() {
     using netspeed::app::AppController;
+    using netspeed::app::WidgetDestroyAction;
     using netspeed::model::DisplayMode;
     using netspeed::model::WidgetWindowState;
 
@@ -87,6 +88,17 @@ void TestLifecycleHelpers() {
                "ShouldExitOnWidgetDestroy_FalseSurvivesExplorerCrash");
     ExpectTrue(AppController::ShouldExitOnWidgetDestroy(true),
                "ShouldExitOnWidgetDestroy_TrueExitsOnUserRequest");
+
+    ExpectTrue(AppController::ClassifyWidgetDestroy(true, false) == WidgetDestroyAction::ExitApp,
+               "ClassifyWidgetDestroy_UserExitWins");
+    ExpectTrue(AppController::ClassifyWidgetDestroy(true, true) == WidgetDestroyAction::ExitApp,
+               "ClassifyWidgetDestroy_UserExitOverridesRecreate");
+    ExpectTrue(AppController::ClassifyWidgetDestroy(false, true) ==
+                   WidgetDestroyAction::IgnoreForRecreate,
+               "ClassifyWidgetDestroy_IntentionalModeSwitchRecreate");
+    ExpectTrue(AppController::ClassifyWidgetDestroy(false, false) ==
+                   WidgetDestroyAction::RecoverExplorer,
+               "ClassifyWidgetDestroy_UnexpectedDestroyRecoversExplorer");
 }
 
 void TestSingleInstanceMutex() {

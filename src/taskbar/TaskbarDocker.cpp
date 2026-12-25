@@ -259,16 +259,23 @@ bool TaskbarDocker::AttachToTaskbar(model::WidgetWindowState& windowState,
         return false;
     }
 
+    // Hide and clear WS_EX_LAYERED before cross-process SetParent so Win32/DWM tears down any
+    // existing top-level layered redirection sprite cleanly before binding to Shell_TrayWnd.
+    if (IsWindowVisible(windowState.hwnd) != FALSE) {
+        ShowWindow(windowState.hwnd, SW_HIDE);
+    }
+
+    LONG_PTR exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
+    if ((exStyle & static_cast<LONG_PTR>(WS_EX_LAYERED)) != 0) {
+        SetWindowLongPtrW(
+            windowState.hwnd, GWL_EXSTYLE, exStyle & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+    }
+
     // MSDN SetParent ordering: switch WS_POPUP -> WS_CHILD before calling SetParent.
     LONG_PTR style = GetWindowLongPtrW(windowState.hwnd, GWL_STYLE);
     style          = (style & ~static_cast<LONG_PTR>(WS_POPUP)) |
                      static_cast<LONG_PTR>(WS_CHILD | WS_CLIPSIBLINGS);
     SetWindowLongPtrW(windowState.hwnd, GWL_STYLE, style);
-
-    LONG_PTR exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
-    exStyle          = (exStyle & ~static_cast<LONG_PTR>(WS_EX_TOPMOST)) |
-                       static_cast<LONG_PTR>(WS_EX_LAYERED | WS_EX_TOOLWINDOW);
-    SetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE, exStyle);
 
     SetParent(windowState.hwnd, shellTray);
     if (GetParent(windowState.hwnd) != shellTray) {
@@ -276,6 +283,12 @@ bool TaskbarDocker::AttachToTaskbar(model::WidgetWindowState& windowState,
         windowState.isAttachedToTaskbar = false;
         return false;
     }
+
+    // Re-apply WS_EX_LAYERED after SetParent so UpdateLayeredWindow allocates a fresh child sprite.
+    exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
+    exStyle = (exStyle & ~static_cast<LONG_PTR>(WS_EX_TOPMOST)) |
+              static_cast<LONG_PTR>(WS_EX_LAYERED | WS_EX_TOOLWINDOW);
+    SetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE, exStyle);
 
     const WidgetRect target = ComputeDockedGeometry(
         displayContext.taskbarBounds, displayContext.trayBounds, displayContext.dpiScale);
@@ -330,6 +343,18 @@ bool TaskbarDocker::DetachToFloating(model::WidgetWindowState&       windowState
         return true;
     }
 
+    // Hide and clear WS_EX_LAYERED before detaching from Shell_TrayWnd so DWM allocates a fresh
+    // top-level layered redirection surface after transitioning back to WS_POPUP.
+    if (IsWindowVisible(windowState.hwnd) != FALSE) {
+        ShowWindow(windowState.hwnd, SW_HIDE);
+    }
+
+    LONG_PTR exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
+    if ((exStyle & static_cast<LONG_PTR>(WS_EX_LAYERED)) != 0) {
+        SetWindowLongPtrW(
+            windowState.hwnd, GWL_EXSTYLE, exStyle & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+    }
+
     // MSDN SetParent ordering: detach parent first, then switch WS_CHILD -> WS_POPUP.
     SetParent(windowState.hwnd, nullptr);
 
@@ -338,7 +363,7 @@ bool TaskbarDocker::DetachToFloating(model::WidgetWindowState&       windowState
                      static_cast<LONG_PTR>(WS_POPUP);
     SetWindowLongPtrW(windowState.hwnd, GWL_STYLE, style);
 
-    LONG_PTR exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
+    exStyle = GetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE);
     exStyle |= static_cast<LONG_PTR>(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
     SetWindowLongPtrW(windowState.hwnd, GWL_EXSTYLE, exStyle);
 
