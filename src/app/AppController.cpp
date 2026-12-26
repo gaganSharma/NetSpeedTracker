@@ -579,6 +579,10 @@ void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
             sessionStats_.Reset();
             flyoutMenu_.UpdateState(BuildFlyoutViewModel());
             break;
+        case ui::FlyoutAction::ClearHostCache:
+            networkMonitor_.ClearLookupCache();
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            break;
         case ui::FlyoutAction::TodoToggleItem:
             if (todoStore_.ToggleTask(itemId)) {
                 flyoutMenu_.UpdateState(BuildFlyoutViewModel());

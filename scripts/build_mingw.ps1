@@ -34,6 +34,7 @@ $coreSources = @(
     "src/cli/DashboardStats.cpp",
     "src/config/ConfigManager.cpp",
     "src/taskbar/TaskbarDocker.cpp",
+    "src/telemetry/HostLookupStore.cpp",
     "src/telemetry/NetworkActivityMonitor.cpp",
     "src/telemetry/TelemetryEngine.cpp",
     "src/todo/TodoStore.cpp",
@@ -77,7 +78,7 @@ Write-Host "Built: $cliExe"
 if ($RunTests) {
     Write-Host "[4/4] Building and running unit tests..."
     $testExe = Join-Path $buildDir "netspeed_tests.exe"
-    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp tests/test_network_activity.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_flyout.cpp tests/test_todo.cpp tests/test_config.cpp tests/test_app.cpp @cliCoreSources @coreSources -o $testExe @linkFlags @winLibs
+    & g++ @commonFlags tests/test_main.cpp tests/test_telemetry.cpp tests/test_host_lookup.cpp tests/test_network_activity.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_flyout.cpp tests/test_todo.cpp tests/test_config.cpp tests/test_app.cpp @cliCoreSources @coreSources -o $testExe @linkFlags @winLibs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $testExe
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

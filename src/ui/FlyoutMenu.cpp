@@ -684,12 +684,12 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
             layout.visUpBtn        = {inL + 2 * thirdW + 2 * visGap, b3Y, inR, b3Y + btnH};
             sty += cardH + cardGap;
 
-            // 4. Session Telemetry (Clear Stats)
+            // 4. Session Telemetry & Lookup Cache (Clear Stats | Clear IP Cache)
             layout.settingsStatsCard = {cLeft, sty, cRight, sty + cardH};
             layout.settingsStatsLbl  = {inL, sty + cardPad, inR, sty + cardPad + lblH};
             const int b4Y            = layout.settingsStatsLbl.bottom + ScaleByDpi(6, dpi);
-            const int clrW           = std::min(inW, ScaleByDpi(150, dpi));
-            layout.resetBtn          = {inL, b4Y, inL + clrW, b4Y + btnH};
+            layout.resetBtn          = {inL, b4Y, inL + halfW, b4Y + btnH};
+            layout.clearHostCacheBtn = {inL + halfW + ScaleByDpi(6, dpi), b4Y, inR, b4Y + btnH};
         }
 
         return layout;
@@ -889,6 +889,9 @@ FlyoutHitResult FlyoutMenu::HitTest(int                              x,
         }
         if (PointInRect(x, y, layout.resetBtn)) {
             return {FlyoutAction::ResetStats, 0};
+        }
+        if (PointInRect(x, y, layout.clearHostCacheBtn)) {
+            return {FlyoutAction::ClearHostCache, 0};
         }
         return {};
     }
@@ -1754,11 +1757,18 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                    viewModel.hovered.action == FlyoutAction::VisUploadOnly,
                    false);
 
-        drawSettingsCard(layout.settingsStatsCard, layout.settingsStatsLbl, L"Session Telemetry");
+        drawSettingsCard(layout.settingsStatsCard,
+                         layout.settingsStatsLbl,
+                         L"Session Telemetry & IP Lookup Table");
         drawButton(layout.resetBtn,
                    L"Clear Stats",
                    false,
                    viewModel.hovered.action == FlyoutAction::ResetStats,
+                   false);
+        drawButton(layout.clearHostCacheBtn,
+                   L"Clear IP Cache",
+                   false,
+                   viewModel.hovered.action == FlyoutAction::ClearHostCache,
                    false);
     } else {
         // --- To-Do Tab Content ---

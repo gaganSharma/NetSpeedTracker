@@ -1,6 +1,7 @@
 #pragma once
 
 #include "netspeed/model/Types.h"
+#include "netspeed/telemetry/HostLookupStore.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -38,6 +39,10 @@ public:
     // Returns the most recently captured snapshot without performing I/O.
     const model::NetworkActivitySnapshot& LatestSnapshot() const noexcept;
 
+    // Clears the custom IP-to-website lookup cache on disk and in memory.
+    void   ClearLookupCache();
+    size_t LookupCacheSize() const noexcept;
+
     // Pure helpers (unit-testable without live OS sockets):
     static model::ProcessCategory ClassifyProcess(const std::wstring& exeName,
                                                   bool                hasVisibleWindow) noexcept;
@@ -59,23 +64,19 @@ public:
         model::ActivityFilter                      filter);
 
 private:
-    struct DnsCacheEntry {
-        std::wstring host;
-        uint64_t     expiresAtMs = 0;
-    };
-
     void EnsureWorkerStarted();
     void ReverseDnsWorkerLoop();
-    void RefreshLocalDnsCache(uint64_t nowMs);
+    void RefreshLocalDnsCache(uint64_t nowMs, uint64_t nowEpoch);
     void RefreshVisibleWindowPids();
+    bool QueryForegroundBrowserTab(std::wstring& outBrowserExeLower, std::wstring& outSiteLabel);
     std::wstring ResolveProcessName(uint32_t pid);
-    std::wstring ResolveRemoteHost(const std::wstring& ip, uint64_t nowMs);
+    std::wstring ResolveRemoteHost(const std::wstring& ip, uint64_t nowEpoch);
     void EnqueueReverseDns(const std::wstring& ip);
 
-    void CollectTcp4(std::vector<model::ConnectionEntry>& out, uint64_t nowMs);
-    void CollectTcp6(std::vector<model::ConnectionEntry>& out, uint64_t nowMs);
-    void CollectUdp4(std::vector<model::ConnectionEntry>& out, uint64_t nowMs);
-    void CollectUdp6(std::vector<model::ConnectionEntry>& out, uint64_t nowMs);
+    void CollectTcp4(std::vector<model::ConnectionEntry>& out, uint64_t nowEpoch);
+    void CollectTcp6(std::vector<model::ConnectionEntry>& out, uint64_t nowEpoch);
+    void CollectUdp4(std::vector<model::ConnectionEntry>& out, uint64_t nowEpoch);
+    void CollectUdp6(std::vector<model::ConnectionEntry>& out, uint64_t nowEpoch);
 
     model::NetworkActivitySnapshot snapshot_{};
     std::vector<uint8_t>           tableScratch_{};
@@ -84,17 +85,17 @@ private:
     std::unordered_set<uint32_t>               visibleWindowPids_{};
     std::unordered_set<std::wstring>           prevConnKeys_{};
 
-    uint64_t lastDnsCacheRefreshMs_ = 0;
-    bool     wsaInitialized_        = false;
+    HostLookupStore hostStore_{};
+    uint64_t        lastDnsCacheRefreshMs_ = 0;
+    bool            wsaInitialized_        = false;
 
-    mutable std::mutex                             dnsMutex_{};
-    std::unordered_map<std::wstring, DnsCacheEntry> ipToHostCache_{};
-    std::unordered_set<std::wstring>                pendingRdnsSet_{};
-    std::deque<std::wstring>                        pendingRdnsQueue_{};
-    std::condition_variable                         rdnsCv_{};
-    std::thread                                     rdnsWorker_{};
-    bool                                            stopWorker_    = false;
-    bool                                            workerStarted_ = false;
+    mutable std::mutex               rdnsMutex_{};
+    std::unordered_set<std::wstring> pendingRdnsSet_{};
+    std::deque<std::wstring>         pendingRdnsQueue_{};
+    std::condition_variable          rdnsCv_{};
+    std::thread                      rdnsWorker_{};
+    bool                             stopWorker_    = false;
+    bool                             workerStarted_ = false;
 };
 
 } // namespace netspeed::telemetry

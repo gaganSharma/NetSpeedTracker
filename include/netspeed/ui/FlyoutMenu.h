@@ -32,6 +32,7 @@ enum class FlyoutAction {
     ActivityFilterBrowsers,
     ActivityFilterBackground,
     ResetStats,
+    ClearHostCache,
     TodoStartAdd,
     TodoAcceptInput,
     TodoClearCompleted,
@@ -135,6 +136,7 @@ struct FlyoutLayout {
     RECT visUpBtn              = {0, 0, 0, 0};
     RECT settingsStatsCard     = {0, 0, 0, 0};
     RECT settingsStatsLbl      = {0, 0, 0, 0};
+    RECT clearHostCacheBtn     = {0, 0, 0, 0};
 
     // To-Do tab controls
     RECT todoHeaderRect  = {0, 0, 0, 0};

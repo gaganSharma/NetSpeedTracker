@@ -245,6 +245,9 @@ void TestFlyoutLayoutAndHitTest() {
     checkSettingsHit(appSettings.visDownBtn, FlyoutAction::VisDownloadOnly, "Settings_HitTestVisDown");
     checkSettingsHit(appSettings.visUpBtn, FlyoutAction::VisUploadOnly, "Settings_HitTestVisUp");
     checkSettingsHit(appSettings.resetBtn, FlyoutAction::ResetStats, "Settings_HitTestClearStats");
+    checkSettingsHit(appSettings.clearHostCacheBtn,
+                     FlyoutAction::ClearHostCache,
+                     "Settings_HitTestClearIpCache");
 }
 
 void TestFlyoutDibRendering() {

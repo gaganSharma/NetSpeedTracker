@@ -28,6 +28,7 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     src\cli\DashboardStats.cpp ^
     src\config\ConfigManager.cpp ^
     src\taskbar\TaskbarDocker.cpp ^
+    src\telemetry\HostLookupStore.cpp ^
     src\telemetry\NetworkActivityMonitor.cpp ^
     src\telemetry\TelemetryEngine.cpp ^
     src\todo\TodoStore.cpp ^
@@ -53,6 +54,7 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     src\app\AppController.cpp ^
     src\config\ConfigManager.cpp ^
     src\taskbar\TaskbarDocker.cpp ^
+    src\telemetry\HostLookupStore.cpp ^
     src\telemetry\NetworkActivityMonitor.cpp ^
     src\telemetry\TelemetryEngine.cpp ^
     src\todo\TodoStore.cpp ^
