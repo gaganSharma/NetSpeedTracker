@@ -26,10 +26,18 @@ enum class SystemTheme : uint32_t {
     Light = 1
 };
 
-// Active tab inside the in-app Flyout Dashboard
+// Active tab inside the in-app Dashboard (Flyout & App Window)
 enum class DashboardTab : uint32_t {
-    Network = 0,
-    Todo    = 1
+    Network  = 0,
+    Todo     = 1,
+    Settings = 2
+};
+
+// Which speed rows are displayed inside the taskbar / floating widget
+enum class SpeedVisibility : uint32_t {
+    Both         = 0, // ↓ Download and ↑ Upload
+    DownloadOnly = 1, // ↓ Download only (vertically centered)
+    UploadOnly   = 2  // ↑ Upload only (vertically centered)
 };
 
 // Dashboard presentation style (compact anchored Flyout vs. resizable App Window)
@@ -41,17 +49,18 @@ enum class DashboardMode : uint32_t {
 // Persistent user settings stored under HKCU\Software\NetSpeedTaskbar
 // (ERD: USER_CONFIGURATION)
 struct UserConfiguration {
-    DisplayMode   displayMode       = DisplayMode::Docked;
-    SpeedUnit     speedUnit         = SpeedUnit::BytesPerSec;
-    int           floatingPosX      = 100;
-    int           floatingPosY      = 100;
-    int           refreshIntervalMs = constants::kDefaultRefreshMs;
-    DashboardTab  lastActiveTab     = DashboardTab::Network;
-    DashboardMode dashboardMode     = DashboardMode::Flyout;
-    int           appWindowX        = constants::kUnsetWindowCoord;
-    int           appWindowY        = constants::kUnsetWindowCoord;
-    int           appWindowWidth    = constants::kDefaultAppWindowWidth;
-    int           appWindowHeight   = constants::kDefaultAppWindowHeight;
+    DisplayMode     displayMode       = DisplayMode::Docked;
+    SpeedUnit       speedUnit         = SpeedUnit::BytesPerSec;
+    SpeedVisibility speedVisibility   = SpeedVisibility::Both;
+    int             floatingPosX      = 100;
+    int             floatingPosY      = 100;
+    int             refreshIntervalMs = constants::kDefaultRefreshMs;
+    DashboardTab    lastActiveTab     = DashboardTab::Network;
+    DashboardMode   dashboardMode     = DashboardMode::Flyout;
+    int             appWindowX        = constants::kUnsetWindowCoord;
+    int             appWindowY        = constants::kUnsetWindowCoord;
+    int             appWindowWidth    = constants::kDefaultAppWindowWidth;
+    int             appWindowHeight   = constants::kDefaultAppWindowHeight;
 };
 
 // Runtime Win32 window state (ERD: WIDGET_WINDOW_STATE)

@@ -75,6 +75,26 @@ void TestReduceCommand() {
                    cfg.dashboardMode == netspeed::model::DashboardMode::Flyout,
                "ReduceCommand_SwitchToFlyout");
 
+    // SpeedVisibility: Both -> Both (no-op), DownloadOnly, UploadOnly, Both
+    const auto sameVis = AppController::ReduceCommand(IDM_VIS_BOTH, cfg);
+    ExpectTrue(!sameVis.configChanged && !sameVis.visibilityChanged,
+               "ReduceCommand_AlreadyBothVisNoOp");
+
+    const auto toDownOnly = AppController::ReduceCommand(IDM_VIS_DOWNLOAD, cfg);
+    ExpectTrue(toDownOnly.configChanged && toDownOnly.visibilityChanged &&
+                   cfg.speedVisibility == netspeed::model::SpeedVisibility::DownloadOnly,
+               "ReduceCommand_SwitchToDownloadOnly");
+
+    const auto toUpOnly = AppController::ReduceCommand(IDM_VIS_UPLOAD, cfg);
+    ExpectTrue(toUpOnly.configChanged && toUpOnly.visibilityChanged &&
+                   cfg.speedVisibility == netspeed::model::SpeedVisibility::UploadOnly,
+               "ReduceCommand_SwitchToUploadOnly");
+
+    const auto backToBoth = AppController::ReduceCommand(IDM_VIS_BOTH, cfg);
+    ExpectTrue(backToBoth.configChanged && backToBoth.visibilityChanged &&
+                   cfg.speedVisibility == netspeed::model::SpeedVisibility::Both,
+               "ReduceCommand_SwitchBackToBothVis");
+
     // Exit requests shutdown without marking config changed
     const auto exitCmd = AppController::ReduceCommand(IDM_EXIT, cfg);
     ExpectTrue(exitCmd.requestExit && !exitCmd.configChanged, "ReduceCommand_ExitRequestsShutdown");

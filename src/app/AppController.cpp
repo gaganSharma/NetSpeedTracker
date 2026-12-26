@@ -158,6 +158,30 @@ CommandOutcome AppController::ReduceCommand(UINT                      commandId,
             }
             break;
 
+        case IDM_VIS_BOTH:
+            if (config.speedVisibility != model::SpeedVisibility::Both) {
+                config.speedVisibility    = model::SpeedVisibility::Both;
+                outcome.configChanged     = true;
+                outcome.visibilityChanged = true;
+            }
+            break;
+
+        case IDM_VIS_DOWNLOAD:
+            if (config.speedVisibility != model::SpeedVisibility::DownloadOnly) {
+                config.speedVisibility    = model::SpeedVisibility::DownloadOnly;
+                outcome.configChanged     = true;
+                outcome.visibilityChanged = true;
+            }
+            break;
+
+        case IDM_VIS_UPLOAD:
+            if (config.speedVisibility != model::SpeedVisibility::UploadOnly) {
+                config.speedVisibility    = model::SpeedVisibility::UploadOnly;
+                outcome.configChanged     = true;
+                outcome.visibilityChanged = true;
+            }
+            break;
+
         case IDM_EXIT:
             outcome.requestExit = true;
             break;
@@ -321,7 +345,12 @@ void AppController::RenderWidget() {
     }
 
     const model::DisplayMode mode = ResolveEffectiveMode(windowState_);
-    if (!renderer_.RenderLayered(windowState_.hwnd, windowState_, displayContext_, latestSpeeds_, mode)) {
+    if (!renderer_.RenderLayered(windowState_.hwnd,
+                                 windowState_,
+                                 displayContext_,
+                                 latestSpeeds_,
+                                 mode,
+                                 config_.speedVisibility)) {
         InvalidateRect(windowState_.hwnd, nullptr, FALSE);
     }
 }
@@ -414,14 +443,15 @@ bool AppController::RecreateWidgetAfterExplorerRestart() {
 
 ui::FlyoutViewModel AppController::BuildFlyoutViewModel() const noexcept {
     ui::FlyoutViewModel vm{};
-    vm.stats         = &sessionStats_;
-    vm.todos         = &todoStore_.Items();
-    vm.activeTab     = config_.lastActiveTab;
-    vm.dashboardMode = config_.dashboardMode;
-    vm.displayMode   = ResolveEffectiveMode(windowState_);
-    vm.speedUnit     = config_.speedUnit;
-    vm.theme         = displayContext_.systemTheme;
-    vm.dpiScale      = displayContext_.dpiScale;
+    vm.stats           = &sessionStats_;
+    vm.todos           = &todoStore_.Items();
+    vm.activeTab       = config_.lastActiveTab;
+    vm.dashboardMode   = config_.dashboardMode;
+    vm.displayMode     = ResolveEffectiveMode(windowState_);
+    vm.speedUnit       = config_.speedUnit;
+    vm.speedVisibility = config_.speedVisibility;
+    vm.theme           = displayContext_.systemTheme;
+    vm.dpiScale        = displayContext_.dpiScale;
     return vm;
 }
 
@@ -487,6 +517,13 @@ void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
                 flyoutMenu_.UpdateState(BuildFlyoutViewModel());
             }
             break;
+        case ui::FlyoutAction::SelectTabSettings:
+            if (config_.lastActiveTab != model::DashboardTab::Settings) {
+                config_.lastActiveTab = model::DashboardTab::Settings;
+                SaveConfigIfDirty();
+                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            }
+            break;
         case ui::FlyoutAction::ToggleDashboardMode: {
             const UINT nextCmd = (config_.dashboardMode == model::DashboardMode::AppWindow)
                                      ? IDM_DASHBOARD_FLYOUT
@@ -508,6 +545,18 @@ void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
             break;
         case ui::FlyoutAction::UnitBits:
             OnCommand(IDM_UNIT_BITS);
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            break;
+        case ui::FlyoutAction::VisBoth:
+            OnCommand(IDM_VIS_BOTH);
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            break;
+        case ui::FlyoutAction::VisDownloadOnly:
+            OnCommand(IDM_VIS_DOWNLOAD);
+            flyoutMenu_.UpdateState(BuildFlyoutViewModel());
+            break;
+        case ui::FlyoutAction::VisUploadOnly:
+            OnCommand(IDM_VIS_UPLOAD);
             flyoutMenu_.UpdateState(BuildFlyoutViewModel());
             break;
         case ui::FlyoutAction::ResetStats:
@@ -590,7 +639,8 @@ void AppController::OnPaint() {
                         windowState_,
                         displayContext_,
                         latestSpeeds_,
-                        ResolveEffectiveMode(windowState_));
+                        ResolveEffectiveMode(windowState_),
+                        config_.speedVisibility);
     }
     EndPaint(windowState_.hwnd, &ps);
 }
@@ -621,6 +671,14 @@ void AppController::OnContextMenu(int screenX, int screenY) {
                             ((config_.speedUnit == model::SpeedUnit::BytesPerSec) ? MF_CHECKED : 0);
     const UINT bitsFlags = MF_STRING |
                            ((config_.speedUnit == model::SpeedUnit::BitsPerSec) ? MF_CHECKED : 0);
+    const UINT visBothFlags =
+        MF_STRING | ((config_.speedVisibility == model::SpeedVisibility::Both) ? MF_CHECKED : 0);
+    const UINT visDownFlags =
+        MF_STRING |
+        ((config_.speedVisibility == model::SpeedVisibility::DownloadOnly) ? MF_CHECKED : 0);
+    const UINT visUpFlags =
+        MF_STRING |
+        ((config_.speedVisibility == model::SpeedVisibility::UploadOnly) ? MF_CHECKED : 0);
 
     AppendMenuW(menu, MF_STRING, IDM_OPEN_FLYOUT, L"Open Dashboard");
     SetMenuDefaultItem(menu, IDM_OPEN_FLYOUT, FALSE);
@@ -633,6 +691,10 @@ void AppController::OnContextMenu(int screenX, int screenY) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, bytesFlags, IDM_UNIT_BYTES, L"Bytes/sec (KB/s, MB/s)");
     AppendMenuW(menu, bitsFlags, IDM_UNIT_BITS, L"Bits/sec (Kbps, Mbps)");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, visBothFlags, IDM_VIS_BOTH, L"Widget: Both Speeds");
+    AppendMenuW(menu, visDownFlags, IDM_VIS_DOWNLOAD, L"Widget: Download Only");
+    AppendMenuW(menu, visUpFlags, IDM_VIS_UPLOAD, L"Widget: Upload Only");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_EXIT, L"Exit");
 
@@ -685,7 +747,7 @@ void AppController::OnCommand(UINT commandId) {
 
     if (outcome.configChanged) {
         SaveConfigIfDirty();
-        if (!rendered && (outcome.modeChanged || outcome.unitChanged)) {
+        if (!rendered && (outcome.modeChanged || outcome.unitChanged || outcome.visibilityChanged)) {
             RenderWidget();
         }
     }

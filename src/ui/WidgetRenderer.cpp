@@ -151,7 +151,8 @@ bool WidgetRenderer::RenderArgbSurface(int                           width,
                                        int                           height,
                                        const model::DisplayContext&  displayContext,
                                        const model::FormattedSpeeds& speeds,
-                                       model::DisplayMode            mode) {
+                                       model::DisplayMode            mode,
+                                       model::SpeedVisibility        visibility) {
     if (width <= 0 || height <= 0) {
         return false;
     }
@@ -192,7 +193,7 @@ bool WidgetRenderer::RenderArgbSurface(int                           width,
         }
     }
 
-    const WidgetLayout layout = ComputeRowLayout(width, height, currentDpi_);
+    const WidgetLayout layout = ComputeRowLayout(width, height, currentDpi_, visibility);
 
     const std::wstring rawDown =
         speeds.downloadText.empty() ? std::wstring(L"\x2193 0 B/s") : speeds.downloadText;
@@ -205,15 +206,21 @@ bool WidgetRenderer::RenderArgbSurface(int                           width,
     constexpr UINT kArrowFlags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
     constexpr UINT kValueFlags = DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
 
-    if (!downRow.arrow.empty()) {
-        CompositeMaskedText(downRow.arrow, layout.downloadArrow, kArrowFlags, palette.downloadArrowColor);
+    if (visibility != model::SpeedVisibility::UploadOnly) {
+        if (!downRow.arrow.empty()) {
+            CompositeMaskedText(
+                downRow.arrow, layout.downloadArrow, kArrowFlags, palette.downloadArrowColor);
+        }
+        CompositeMaskedText(downRow.value, layout.downloadValue, kValueFlags, palette.downloadColor);
     }
-    CompositeMaskedText(downRow.value, layout.downloadValue, kValueFlags, palette.downloadColor);
 
-    if (!upRow.arrow.empty()) {
-        CompositeMaskedText(upRow.arrow, layout.uploadArrow, kArrowFlags, palette.uploadArrowColor);
+    if (visibility != model::SpeedVisibility::DownloadOnly) {
+        if (!upRow.arrow.empty()) {
+            CompositeMaskedText(
+                upRow.arrow, layout.uploadArrow, kArrowFlags, palette.uploadArrowColor);
+        }
+        CompositeMaskedText(upRow.value, layout.uploadValue, kValueFlags, palette.uploadColor);
     }
-    CompositeMaskedText(upRow.value, layout.uploadValue, kValueFlags, palette.uploadColor);
 
     return true;
 }
@@ -222,7 +229,8 @@ bool WidgetRenderer::RenderLayered(HWND                            hwnd,
                                    const model::WidgetWindowState& windowState,
                                    const model::DisplayContext&    displayContext,
                                    const model::FormattedSpeeds&   speeds,
-                                   model::DisplayMode              mode) {
+                                   model::DisplayMode              mode,
+                                   model::SpeedVisibility          visibility) {
     if (hwnd == nullptr || !IsWindow(hwnd)) {
         return false;
     }
@@ -236,7 +244,7 @@ bool WidgetRenderer::RenderLayered(HWND                            hwnd,
         height = clientRect.bottom - clientRect.top;
     }
 
-    if (!RenderArgbSurface(width, height, displayContext, speeds, mode)) {
+    if (!RenderArgbSurface(width, height, displayContext, speeds, mode, visibility)) {
         return false;
     }
 
@@ -258,7 +266,8 @@ void WidgetRenderer::Paint(HWND                            hwnd,
                            const model::WidgetWindowState& windowState,
                            const model::DisplayContext&    displayContext,
                            const model::FormattedSpeeds&   speeds,
-                           model::DisplayMode              mode) {
+                           model::DisplayMode              mode,
+                           model::SpeedVisibility          visibility) {
     if (hwnd == nullptr || targetDc == nullptr) {
         return;
     }
@@ -270,7 +279,7 @@ void WidgetRenderer::Paint(HWND                            hwnd,
 
     const int width  = clientRect.right - clientRect.left;
     const int height = clientRect.bottom - clientRect.top;
-    PaintToDc(targetDc, width, height, displayContext, speeds, mode);
+    PaintToDc(targetDc, width, height, displayContext, speeds, mode, visibility);
 }
 
 bool WidgetRenderer::PaintToDc(HDC                           targetDc,
@@ -278,7 +287,8 @@ bool WidgetRenderer::PaintToDc(HDC                           targetDc,
                                int                           height,
                                const model::DisplayContext&  displayContext,
                                const model::FormattedSpeeds& speeds,
-                               model::DisplayMode            mode) {
+                               model::DisplayMode            mode,
+                               model::SpeedVisibility        visibility) {
     if (targetDc == nullptr || width <= 0 || height <= 0) {
         return false;
     }
@@ -308,7 +318,7 @@ bool WidgetRenderer::PaintToDc(HDC                           targetDc,
     HGDIOBJ oldFont = (font_ != nullptr) ? SelectObject(backBufferDc_, font_) : nullptr;
     SetBkMode(backBufferDc_, TRANSPARENT);
 
-    WidgetLayout layout = ComputeRowLayout(width, height, currentDpi_);
+    WidgetLayout layout = ComputeRowLayout(width, height, currentDpi_, visibility);
 
     const std::wstring rawDown =
         speeds.downloadText.empty() ? std::wstring(L"\x2193 0 B/s") : speeds.downloadText;
@@ -321,35 +331,39 @@ bool WidgetRenderer::PaintToDc(HDC                           targetDc,
     constexpr UINT kArrowFlags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
     constexpr UINT kValueFlags = DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
 
-    if (!downRow.arrow.empty()) {
-        SetTextColor(backBufferDc_, palette.downloadArrowColor);
+    if (visibility != model::SpeedVisibility::UploadOnly) {
+        if (!downRow.arrow.empty()) {
+            SetTextColor(backBufferDc_, palette.downloadArrowColor);
+            DrawTextW(backBufferDc_,
+                      downRow.arrow.c_str(),
+                      static_cast<int>(downRow.arrow.size()),
+                      &layout.downloadArrow,
+                      kArrowFlags);
+        }
+        SetTextColor(backBufferDc_, palette.downloadColor);
         DrawTextW(backBufferDc_,
-                  downRow.arrow.c_str(),
-                  static_cast<int>(downRow.arrow.size()),
-                  &layout.downloadArrow,
-                  kArrowFlags);
+                  downRow.value.c_str(),
+                  static_cast<int>(downRow.value.size()),
+                  &layout.downloadValue,
+                  kValueFlags);
     }
-    SetTextColor(backBufferDc_, palette.downloadColor);
-    DrawTextW(backBufferDc_,
-              downRow.value.c_str(),
-              static_cast<int>(downRow.value.size()),
-              &layout.downloadValue,
-              kValueFlags);
 
-    if (!upRow.arrow.empty()) {
-        SetTextColor(backBufferDc_, palette.uploadArrowColor);
+    if (visibility != model::SpeedVisibility::DownloadOnly) {
+        if (!upRow.arrow.empty()) {
+            SetTextColor(backBufferDc_, palette.uploadArrowColor);
+            DrawTextW(backBufferDc_,
+                      upRow.arrow.c_str(),
+                      static_cast<int>(upRow.arrow.size()),
+                      &layout.uploadArrow,
+                      kArrowFlags);
+        }
+        SetTextColor(backBufferDc_, palette.uploadColor);
         DrawTextW(backBufferDc_,
-                  upRow.arrow.c_str(),
-                  static_cast<int>(upRow.arrow.size()),
-                  &layout.uploadArrow,
-                  kArrowFlags);
+                  upRow.value.c_str(),
+                  static_cast<int>(upRow.value.size()),
+                  &layout.uploadValue,
+                  kValueFlags);
     }
-    SetTextColor(backBufferDc_, palette.uploadColor);
-    DrawTextW(backBufferDc_,
-              upRow.value.c_str(),
-              static_cast<int>(upRow.value.size()),
-              &layout.uploadValue,
-              kValueFlags);
 
     if (oldFont != nullptr) {
         SelectObject(backBufferDc_, oldFont);
@@ -387,7 +401,10 @@ int WidgetRenderer::ComputeFontHeightPx(int dpi) noexcept {
     return -((kBaseFontPointSize * effectiveDpi + 36) / 72);
 }
 
-WidgetLayout WidgetRenderer::ComputeRowLayout(int width, int height, int dpi) noexcept {
+WidgetLayout WidgetRenderer::ComputeRowLayout(int                    width,
+                                              int                    height,
+                                              int                    dpi,
+                                              model::SpeedVisibility visibility) noexcept {
     WidgetLayout layout{};
     if (width <= 0 || height <= 0) {
         return layout;
@@ -406,10 +423,18 @@ WidgetLayout WidgetRenderer::ComputeRowLayout(int width, int height, int dpi) no
     const int bottomY = std::max(topY, height - padY);
     const int midY    = topY + (bottomY - topY) / 2;
 
-    layout.downloadArrow = {innerLeft, topY, valueLeft, midY};
-    layout.downloadValue = {valueLeft, topY, innerRight, midY};
-    layout.uploadArrow   = {innerLeft, midY, valueLeft, bottomY};
-    layout.uploadValue   = {valueLeft, midY, innerRight, bottomY};
+    if (visibility == model::SpeedVisibility::DownloadOnly) {
+        layout.downloadArrow = {innerLeft, topY, valueLeft, bottomY};
+        layout.downloadValue = {valueLeft, topY, innerRight, bottomY};
+    } else if (visibility == model::SpeedVisibility::UploadOnly) {
+        layout.uploadArrow = {innerLeft, topY, valueLeft, bottomY};
+        layout.uploadValue = {valueLeft, topY, innerRight, bottomY};
+    } else {
+        layout.downloadArrow = {innerLeft, topY, valueLeft, midY};
+        layout.downloadValue = {valueLeft, topY, innerRight, midY};
+        layout.uploadArrow   = {innerLeft, midY, valueLeft, bottomY};
+        layout.uploadValue   = {valueLeft, midY, innerRight, bottomY};
+    }
     return layout;
 }
 

@@ -168,6 +168,21 @@ void TestFontAndLayoutMath() {
                    layout.uploadArrow.bottom <= 36,
                "RowLayout_RowsNonOverlapping");
 
+    // Single-row visibility modes center the active row and leave the hidden row empty
+    const auto downOnly =
+        WidgetRenderer::ComputeRowLayout(88, 36, 96, netspeed::model::SpeedVisibility::DownloadOnly);
+    ExpectTrue(downOnly.downloadArrow.top == layout.downloadArrow.top &&
+                   downOnly.downloadArrow.bottom == layout.uploadArrow.bottom &&
+                   downOnly.uploadArrow.top == downOnly.uploadArrow.bottom,
+               "RowLayout_DownloadOnlyCentersAndHidesUpload");
+
+    const auto upOnly =
+        WidgetRenderer::ComputeRowLayout(88, 36, 96, netspeed::model::SpeedVisibility::UploadOnly);
+    ExpectTrue(upOnly.uploadArrow.top == layout.downloadArrow.top &&
+                   upOnly.uploadArrow.bottom == layout.uploadArrow.bottom &&
+                   upOnly.downloadArrow.top == upOnly.downloadArrow.bottom,
+               "RowLayout_UploadOnlyCentersAndHidesDownload");
+
     // SplitSpeedRow tests
     const auto sDown = WidgetRenderer::SplitSpeedRow(L"\x2193 12.4 KB/s");
     ExpectEqWstr(sDown.arrow, L"\x2193", "SplitSpeedRow_DownloadArrow");
@@ -264,6 +279,14 @@ void TestOffscreenDibRenderingAndCache() {
         }
         ExpectTrue(highAlphaTextPixels > 40, "RenderArgbSurface_DockedTextPixelsHaveHighAlpha");
     }
+
+    // 4b. Single-speed visibility modes render cleanly on ARGB surface
+    ExpectTrue(renderer.RenderArgbSurface(
+                   88, 36, ctx, speeds, DisplayMode::Docked, netspeed::model::SpeedVisibility::DownloadOnly),
+               "RenderArgbSurface_DownloadOnlySuccess");
+    ExpectTrue(renderer.RenderArgbSurface(
+                   88, 36, ctx, speeds, DisplayMode::Docked, netspeed::model::SpeedVisibility::UploadOnly),
+               "RenderArgbSurface_UploadOnlySuccess");
 
     // 5. Clean GDI teardown on Shutdown()
     renderer.Shutdown();
