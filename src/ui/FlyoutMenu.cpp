@@ -285,12 +285,16 @@ bool FlyoutMenu::ShowForMode(const RECT&            widgetScreenRect,
         }
     }
 
-    const bool prevExpanded   = viewModel_.optionsExpanded;
-    viewModel_                = viewModel;
-    viewModel_.hovered        = {};
-    viewModel_.addingTodo     = false;
+    const bool prevExpanded    = viewModel_.optionsExpanded;
+    viewModel_                 = viewModel;
+    if (viewModel_.dashboardMode == model::DashboardMode::Flyout &&
+        viewModel_.activeTab == model::DashboardTab::Settings) {
+        viewModel_.activeTab = model::DashboardTab::Network;
+    }
+    viewModel_.hovered         = {};
+    viewModel_.addingTodo      = false;
     viewModel_.optionsExpanded = prevExpanded;
-    viewModel_.todoScroll     = 0;
+    viewModel_.todoScroll      = 0;
 
     const int dpi = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
     EnsureFonts(dpi);
@@ -637,13 +641,15 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
         return layout;
     }
 
-    // --- Compact Widget Flyout Mode Layout ---
+    // --- Compact Widget Flyout Mode Layout (minimal: Network + To-Do view only, no extra buttons) ---
+    (void)addingTodo;
+    (void)activeTab;
     layout.contentRect = {0, 0, width, height};
     const int pad   = ScaleByDpi(12, dpi);
     const int gap   = ScaleByDpi(8, dpi);
     const int inner = std::max(width - 2 * pad, 60);
 
-    // 1. Header bar: title + uptime on left, Flyout <-> Window switch button on right
+    // 1. Header bar: title + uptime on left, Flyout -> Window switch button on right
     const int headerH    = ScaleByDpi(24, dpi);
     const int switchW    = ScaleByDpi(74, dpi);
     int       y          = pad;
@@ -651,22 +657,17 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
     layout.headerRect    = {pad, y, std::max<int>(pad + 20, layout.modeSwitchBtn.left - gap), y + headerH};
     y += headerH + ScaleByDpi(6, dpi);
 
-    // 2. Top Tab Bar: [ Network | To-Do | Settings ]
-    const int tabH        = ScaleByDpi(28, dpi);
-    const int tabGap      = 4;
-    const int tabThird    = (inner - 2 * tabGap) / 3;
-    layout.tabNetworkBtn  = {pad, y, pad + tabThird, y + tabH};
-    layout.tabTodoBtn     = {pad + tabThird + tabGap, y, pad + 2 * tabThird + tabGap, y + tabH};
-    layout.tabSettingsBtn = {pad + 2 * tabThird + 2 * tabGap, y, width - pad, y + tabH};
+    // 2. Top Tab Bar: [ Network | To-Do ] (Settings lives exclusively in Window mode)
+    const int tabH       = ScaleByDpi(28, dpi);
+    const int tabHalf    = (inner - 4) / 2;
+    layout.tabNetworkBtn = {pad, y, pad + tabHalf, y + tabH};
+    layout.tabTodoBtn    = {pad + tabHalf + 4, y, width - pad, y + tabH};
     y += tabH + gap;
 
-    const int contentTop = y;
-    const int footerH    = ScaleByDpi(28, dpi);
-    const int footerTop  = std::max(contentTop + ScaleByDpi(40, dpi), height - pad - footerH);
-    const int exitW      = ScaleByDpi(74, dpi);
-    layout.exitBtn       = {width - pad - exitW, footerTop, width - pad, footerTop + footerH};
+    const int contentTop    = y;
+    const int contentBottom = std::max(contentTop + ScaleByDpi(48, dpi), height - pad);
 
-    // --- Network Tab Layout (responsive vertical graph expansion for App Window mode) ---
+    // --- Network Tab Layout (cards + full-height 60s activity graph, zero extra buttons) ---
     {
         int       ny        = contentTop;
         const int cardW     = (inner - gap) / 2;
@@ -675,12 +676,9 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
         layout.uploadCard   = {pad + cardW + gap, ny, width - pad, ny + cardH};
         ny += cardH + gap;
 
-        const int btnH        = ScaleByDpi(28, dpi);
-        const int minGraphH   = ScaleByDpi(60, dpi);
-        const int controlsTop = std::max(ny + minGraphH + gap, footerTop - gap - btnH);
-        const int graphBottom = std::max(ny + minGraphH, controlsTop - gap);
+        const int graphBottom = std::max(ny + ScaleByDpi(60, dpi), contentBottom);
+        layout.graphCard      = {pad, ny, width - pad, graphBottom};
 
-        layout.graphCard     = {pad, ny, width - pad, graphBottom};
         const int plotPadX   = ScaleByDpi(8, dpi);
         const int plotPadT   = ScaleByDpi(18, dpi);
         const int plotPadB   = ScaleByDpi(6, dpi);
@@ -688,85 +686,17 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
                                 layout.graphCard.top + plotPadT,
                                 layout.graphCard.right - plotPadX,
                                 layout.graphCard.bottom - plotPadB};
-
-        const int groupGap     = ScaleByDpi(8, dpi);
-        const int groupW       = (inner - groupGap) / 2;
-        const int halfGrp      = (groupW - 2) / 2;
-        layout.modeDockedBtn   = {pad, controlsTop, pad + halfGrp, controlsTop + btnH};
-        layout.modeFloatingBtn = {pad + halfGrp + 2, controlsTop, pad + groupW, controlsTop + btnH};
-
-        const int rightGroupX = pad + groupW + groupGap;
-        const int rightGroupW = (width - pad) - rightGroupX;
-        const int rightHalf   = (rightGroupW - 2) / 2;
-        layout.unitBytesBtn   = {rightGroupX, controlsTop, rightGroupX + rightHalf, controlsTop + btnH};
-        layout.unitBitsBtn    = {rightGroupX + rightHalf + 2, controlsTop, width - pad, controlsTop + btnH};
-
-        layout.resetBtn = {pad, footerTop, width - pad - exitW - gap, footerTop + footerH};
     }
 
-    // --- To-Do Tab Layout ---
+    // --- To-Do Tab Layout (task summary + full-height scrollable checklist, zero buttons) ---
     {
-        int ty = contentTop;
+        int       ty     = contentTop;
+        const int sumH   = ScaleByDpi(18, dpi);
+        layout.todoHeaderRect = {pad, ty, width - pad, ty + sumH};
+        ty += sumH + ScaleByDpi(6, dpi);
 
-        // Toolbar row: task count on left, "Add+" button on right
-        const int toolbarH    = ScaleByDpi(28, dpi);
-        const int addBtnW     = ScaleByDpi(64, dpi);
-        layout.todoHeaderRect = {pad, ty, width - pad - addBtnW - gap, ty + toolbarH};
-        layout.todoAddBtn     = {width - pad - addBtnW, ty, width - pad, ty + toolbarH};
-        ty += toolbarH + gap;
-
-        // Expandable single-line long-text input row + checkmark accept button
-        if (addingTodo) {
-            const int inputH    = ScaleByDpi(30, dpi);
-            const int acceptW   = ScaleByDpi(34, dpi);
-            layout.todoInputBox = {pad, ty, width - pad - acceptW - ScaleByDpi(6, dpi), ty + inputH};
-            const int editPadX  = ScaleByDpi(6, dpi);
-            const int editPadY  = ScaleByDpi(5, dpi);
-            layout.todoEditRect = {layout.todoInputBox.left + editPadX,
-                                   layout.todoInputBox.top + editPadY,
-                                   layout.todoInputBox.right - editPadX,
-                                   layout.todoInputBox.bottom - editPadY};
-            layout.todoAcceptBtn = {width - pad - acceptW, ty, width - pad, ty + inputH};
-            ty += inputH + gap;
-        }
-
-        // Scrollable checkbox list fills remaining vertical space down to footer
-        const int listBottom = std::max(ty + ScaleByDpi(36, dpi), footerTop - gap);
+        const int listBottom = std::max(ty + ScaleByDpi(40, dpi), contentBottom);
         layout.todoListRect  = {pad, ty, width - pad, listBottom};
-        layout.todoClearBtn  = {pad, footerTop, width - pad - exitW - gap, footerTop + footerH};
-    }
-
-    // --- Compact Settings Tab Layout (overrides shared control rects when Settings tab active) ---
-    if (activeTab == model::DashboardTab::Settings) {
-        int       sty    = contentTop;
-        const int lblH   = ScaleByDpi(14, dpi);
-        const int btnH   = ScaleByDpi(26, dpi);
-        const int rowGap = ScaleByDpi(8, dpi);
-        const int half   = (inner - 4) / 2;
-        const int third  = (inner - 8) / 3;
-
-        layout.settingsPlacementLbl = {pad, sty, width - pad, sty + lblH};
-        sty += lblH + 2;
-        layout.modeDockedBtn   = {pad, sty, pad + half, sty + btnH};
-        layout.modeFloatingBtn = {pad + half + 4, sty, width - pad, sty + btnH};
-        sty += btnH + rowGap;
-
-        layout.settingsUnitsLbl = {pad, sty, width - pad, sty + lblH};
-        sty += lblH + 2;
-        layout.unitBytesBtn = {pad, sty, pad + half, sty + btnH};
-        layout.unitBitsBtn  = {pad + half + 4, sty, width - pad, sty + btnH};
-        sty += btnH + rowGap;
-
-        layout.settingsVisLbl = {pad, sty, width - pad, sty + lblH};
-        sty += lblH + 2;
-        layout.visBothBtn = {pad, sty, pad + third, sty + btnH};
-        layout.visDownBtn = {pad + third + 4, sty, pad + 2 * third + 4, sty + btnH};
-        layout.visUpBtn   = {pad + 2 * third + 8, sty, width - pad, sty + btnH};
-        sty += btnH + rowGap;
-
-        layout.settingsStatsLbl = {pad, sty, width - pad, sty + lblH};
-        sty += lblH + 2;
-        layout.resetBtn = {pad, sty, width - pad, sty + btnH};
     }
 
     return layout;
@@ -775,7 +705,8 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
 std::vector<TodoRowRects> FlyoutMenu::ComputeTodoRows(const RECT&                        listRect,
                                                       const std::vector<todo::TodoItem>& items,
                                                       int                                scrollOffset,
-                                                      int                                dpi) {
+                                                      int                                dpi,
+                                                      bool                               includeDeleteBtn) {
     std::vector<TodoRowRects> rows;
     const int                 listH = listRect.bottom - listRect.top;
     if (items.empty() || listH <= 0) {
@@ -816,15 +747,23 @@ std::vector<TodoRowRects> FlyoutMenu::ComputeTodoRows(const RECT&               
                         listRect.left + padX + checkSize,
                         cy - checkSize / 2 + checkSize};
 
-        r.deleteBtn = {listRect.right - scrollW - padX - delSize,
-                       cy - delSize / 2,
-                       listRect.right - scrollW - padX,
-                       cy - delSize / 2 + delSize};
+        if (includeDeleteBtn) {
+            r.deleteBtn = {listRect.right - scrollW - padX - delSize,
+                           cy - delSize / 2,
+                           listRect.right - scrollW - padX,
+                           cy - delSize / 2 + delSize};
 
-        r.textRect = {r.checkRect.right + ScaleByDpi(8, dpi),
-                      rowTop + ScaleByDpi(2, dpi),
-                      r.deleteBtn.left - ScaleByDpi(4, dpi),
-                      rowBottom - ScaleByDpi(2, dpi)};
+            r.textRect = {r.checkRect.right + ScaleByDpi(8, dpi),
+                          rowTop + ScaleByDpi(2, dpi),
+                          r.deleteBtn.left - ScaleByDpi(4, dpi),
+                          rowBottom - ScaleByDpi(2, dpi)};
+        } else {
+            r.deleteBtn = {0, 0, 0, 0};
+            r.textRect  = {r.checkRect.right + ScaleByDpi(8, dpi),
+                           rowTop + ScaleByDpi(2, dpi),
+                           listRect.right - scrollW - padX,
+                           rowBottom - ScaleByDpi(2, dpi)};
+        }
 
         rows.push_back(r);
     }
@@ -959,15 +898,19 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
 
     HGDIOBJ oldBmp = SelectObject(memDc, memBmp);
 
+    const bool isAppWindow = (viewModel.dashboardMode == model::DashboardMode::AppWindow);
+    const model::DashboardTab effectiveTab =
+        (!isAppWindow && viewModel.activeTab == model::DashboardTab::Settings)
+            ? model::DashboardTab::Network
+            : viewModel.activeTab;
     const FlyoutPalette pal    = GetPaletteForTheme(viewModel.theme);
     const FlyoutLayout  layout = ComputeLayout(width,
                                                height,
                                                dpi,
                                                viewModel.addingTodo,
                                                viewModel.dashboardMode,
-                                               viewModel.activeTab,
+                                               effectiveTab,
                                                viewModel.optionsExpanded);
-    const bool          isAppWindow = (viewModel.dashboardMode == model::DashboardMode::AppWindow);
     const int           radius      = ScaleByDpi(8, dpi);
     const int           btnRad      = ScaleByDpi(6, dpi);
 
@@ -1225,7 +1168,7 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                viewModel.hovered.action == FlyoutAction::ToggleDashboardMode,
                false);
 
-    if (viewModel.activeTab == model::DashboardTab::Network) {
+    if (effectiveTab == model::DashboardTab::Network) {
         // --- Network Tab Content ---
         auto drawMetricCard = [&](const RECT&         cardRect,
                                   const std::wstring& title,
@@ -1390,7 +1333,7 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                    false,
                    viewModel.hovered.action == FlyoutAction::ResetStats,
                    false);
-    } else if (viewModel.activeTab == model::DashboardTab::Settings) {
+    } else if (effectiveTab == model::DashboardTab::Settings) {
         // --- Settings Tab Content ---
         auto drawSettingsCard = [&](const RECT& cardRect, const RECT& lblRect, const wchar_t* title) {
             if (isNonEmptyRect(cardRect)) {
@@ -1486,14 +1429,15 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
         // Scrollable checkbox list container
         DrawRoundedPanel(memDc, layout.todoListRect, radius, pal.cardBackground, pal.cardBorder);
 
-        const auto rows = ComputeTodoRows(layout.todoListRect, todos, viewModel.todoScroll, dpi);
+        const auto rows =
+            ComputeTodoRows(layout.todoListRect, todos, viewModel.todoScroll, dpi, isAppWindow);
         if (todos.empty()) {
             SelectObject(memDc, smallFont_);
             SetTextColor(memDc, pal.textSecondary);
             RECT emptyRect = layout.todoListRect;
             const wchar_t* emptyPrompt =
                 isAppWindow ? L"No tasks yet \x2014 type above and press Enter"
-                            : L"No tasks yet \x2014 click Add+ to create one";
+                            : L"No tasks yet \x2014 open Window to add tasks";
             DrawTextW(memDc,
                       emptyPrompt,
                       -1,
@@ -1554,10 +1498,10 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                           &txtRect,
                           DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-                // Hover delete '×' button
+                // Hover delete '×' button (Window mode only)
                 const bool delHovered = (viewModel.hovered.action == FlyoutAction::TodoDeleteItem &&
                                          viewModel.hovered.itemId == row.itemId);
-                if (rowHovered || delHovered) {
+                if (isNonEmptyRect(row.deleteBtn) && (rowHovered || delHovered)) {
                     if (delHovered) {
                         DrawRoundedPanel(
                             memDc, row.deleteBtn, checkRad, pal.dangerHover, pal.dangerHover);
@@ -1836,7 +1780,11 @@ void FlyoutMenu::CancelTodoInput() {
 void FlyoutMenu::UpdateHover(int x, int y) {
     const int dpi = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
     if (viewModel_.activeTab == model::DashboardTab::Todo && viewModel_.todos != nullptr) {
-        todoRows_ = ComputeTodoRows(layout_.todoListRect, *viewModel_.todos, viewModel_.todoScroll, dpi);
+        todoRows_ = ComputeTodoRows(layout_.todoListRect,
+                                    *viewModel_.todos,
+                                    viewModel_.todoScroll,
+                                    dpi,
+                                    windowMode_ == model::DashboardMode::AppWindow);
     } else {
         todoRows_.clear();
     }
@@ -1971,8 +1919,11 @@ LRESULT FlyoutMenu::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
             const int y   = static_cast<short>(HIWORD(lParam));
             const int dpi = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
             if (viewModel_.activeTab == model::DashboardTab::Todo && viewModel_.todos != nullptr) {
-                todoRows_ =
-                    ComputeTodoRows(layout_.todoListRect, *viewModel_.todos, viewModel_.todoScroll, dpi);
+                todoRows_ = ComputeTodoRows(layout_.todoListRect,
+                                            *viewModel_.todos,
+                                            viewModel_.todoScroll,
+                                            dpi,
+                                            windowMode_ == model::DashboardMode::AppWindow);
             } else {
                 todoRows_.clear();
             }
