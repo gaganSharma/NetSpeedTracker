@@ -16,11 +16,16 @@ enum class FlyoutAction {
     None = 0,
     SelectTabNetwork,
     SelectTabTodo,
+    SelectTabSettings,
     ToggleDashboardMode,
+    ToggleOptionsSection,
     ModeDocked,
     ModeFloating,
     UnitBytes,
     UnitBits,
+    VisBoth,
+    VisDownloadOnly,
+    VisUploadOnly,
     ResetStats,
     TodoStartAdd,
     TodoAcceptInput,
@@ -48,8 +53,9 @@ struct AppWindowBounds {
 };
 
 struct FlyoutPalette {
-    COLORREF background     = RGB(32, 32, 32);
-    COLORREF cardBackground = RGB(44, 44, 44);
+    COLORREF background        = RGB(32, 32, 32);
+    COLORREF sidebarBackground = RGB(24, 24, 24);
+    COLORREF cardBackground    = RGB(44, 44, 44);
     COLORREF cardBorder     = RGB(64, 64, 64);
     COLORREF windowBorder   = RGB(74, 74, 74);
     COLORREF textPrimary    = RGB(248, 248, 248);
@@ -75,24 +81,47 @@ struct TodoRowRects {
     RECT     deleteBtn = {0, 0, 0, 0};
 };
 
-// DPI-scaled internal layout geometry for both tabs (Network & To-Do).
+// DPI-scaled internal layout geometry for both tabs (Network & To-Do) across
+// compact Widget Flyout mode and Sidebar Application Window mode.
 struct FlyoutLayout {
+    // AppWindow sidebar containers & expandable options header (empty in Flyout mode)
+    RECT sidebarRect         = {0, 0, 0, 0};
+    RECT contentRect         = {0, 0, 0, 0};
+    RECT sidebarTitleRect    = {0, 0, 0, 0};
+    RECT optionsToggleBtn    = {0, 0, 0, 0};
+    RECT optionsPlacementLbl = {0, 0, 0, 0};
+    RECT optionsUnitsLbl     = {0, 0, 0, 0};
+
     // Shared header, mode switch button & tab bar
     RECT headerRect      = {0, 0, 0, 0};
     RECT modeSwitchBtn   = {0, 0, 0, 0};
     RECT tabNetworkBtn   = {0, 0, 0, 0};
     RECT tabTodoBtn      = {0, 0, 0, 0};
+    RECT tabSettingsBtn  = {0, 0, 0, 0};
 
-    // Network tab controls
-    RECT downloadCard    = {0, 0, 0, 0};
-    RECT uploadCard      = {0, 0, 0, 0};
-    RECT graphCard       = {0, 0, 0, 0};
-    RECT graphPlotRect   = {0, 0, 0, 0};
-    RECT modeDockedBtn   = {0, 0, 0, 0};
-    RECT modeFloatingBtn = {0, 0, 0, 0};
-    RECT unitBytesBtn    = {0, 0, 0, 0};
-    RECT unitBitsBtn     = {0, 0, 0, 0};
-    RECT resetBtn        = {0, 0, 0, 0};
+    // Network & Settings shared controls
+    RECT downloadCard          = {0, 0, 0, 0};
+    RECT uploadCard            = {0, 0, 0, 0};
+    RECT graphCard             = {0, 0, 0, 0};
+    RECT graphPlotRect         = {0, 0, 0, 0};
+    RECT modeDockedBtn         = {0, 0, 0, 0};
+    RECT modeFloatingBtn       = {0, 0, 0, 0};
+    RECT unitBytesBtn          = {0, 0, 0, 0};
+    RECT unitBitsBtn           = {0, 0, 0, 0};
+    RECT resetBtn              = {0, 0, 0, 0};
+
+    // Settings tab cards, labels & widget speed visibility controls
+    RECT settingsPlacementCard = {0, 0, 0, 0};
+    RECT settingsPlacementLbl  = {0, 0, 0, 0};
+    RECT settingsUnitsCard     = {0, 0, 0, 0};
+    RECT settingsUnitsLbl      = {0, 0, 0, 0};
+    RECT settingsVisCard       = {0, 0, 0, 0};
+    RECT settingsVisLbl        = {0, 0, 0, 0};
+    RECT visBothBtn            = {0, 0, 0, 0};
+    RECT visDownBtn            = {0, 0, 0, 0};
+    RECT visUpBtn              = {0, 0, 0, 0};
+    RECT settingsStatsCard     = {0, 0, 0, 0};
+    RECT settingsStatsLbl      = {0, 0, 0, 0};
 
     // To-Do tab controls
     RECT todoHeaderRect  = {0, 0, 0, 0};
@@ -113,12 +142,14 @@ struct FlyoutViewModel {
     const std::vector<todo::TodoItem>* todos         = nullptr;
     model::DashboardTab                activeTab     = model::DashboardTab::Network;
     model::DashboardMode               dashboardMode = model::DashboardMode::Flyout;
-    model::DisplayMode                 displayMode   = model::DisplayMode::Docked;
-    model::SpeedUnit                   speedUnit     = model::SpeedUnit::BytesPerSec;
+    model::DisplayMode                 displayMode     = model::DisplayMode::Docked;
+    model::SpeedUnit                   speedUnit       = model::SpeedUnit::BytesPerSec;
+    model::SpeedVisibility             speedVisibility = model::SpeedVisibility::Both;
     model::SystemTheme                 theme         = model::SystemTheme::Dark;
     int                                dpiScale      = constants::kBaseDpi;
-    bool                               addingTodo    = false;
-    int                                todoScroll    = 0;
+    bool                               addingTodo      = false;
+    bool                               optionsExpanded = true;
+    int                                todoScroll      = 0;
     FlyoutHitResult                    hovered{};
 };
 
@@ -183,10 +214,13 @@ public:
     static RECT                      ComputeAppWindowRect(const AppWindowBounds& desired,
                                                           const RECT&            workArea,
                                                           int                    dpi) noexcept;
-    static FlyoutLayout              ComputeLayout(int  width,
-                                                   int  height,
-                                                   int  dpi,
-                                                   bool addingTodo = false) noexcept;
+    static FlyoutLayout              ComputeLayout(int                  width,
+                                                   int                  height,
+                                                   int                  dpi,
+                                                   bool                 addingTodo      = false,
+                                                   model::DashboardMode dashboardMode   = model::DashboardMode::Flyout,
+                                                   model::DashboardTab  activeTab       = model::DashboardTab::Network,
+                                                   bool                 optionsExpanded = true) noexcept;
     static std::vector<TodoRowRects> ComputeTodoRows(const RECT&                        listRect,
                                                      const std::vector<todo::TodoItem>& items,
                                                      int                                scrollOffset,

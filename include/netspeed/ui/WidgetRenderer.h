@@ -65,7 +65,8 @@ public:
                        const model::WidgetWindowState& windowState,
                        const model::DisplayContext&    displayContext,
                        const model::FormattedSpeeds&   speeds,
-                       model::DisplayMode              mode);
+                       model::DisplayMode              mode,
+                       model::SpeedVisibility          visibility = model::SpeedVisibility::Both);
 
     // Renders formatted speed rows to targetDc (used for WM_PAINT fallback & headless tests).
     void Paint(HWND                            hwnd,
@@ -73,7 +74,8 @@ public:
                const model::WidgetWindowState& windowState,
                const model::DisplayContext&    displayContext,
                const model::FormattedSpeeds&   speeds,
-               model::DisplayMode              mode);
+               model::DisplayMode              mode,
+               model::SpeedVisibility          visibility = model::SpeedVisibility::Both);
 
     // Headless-testable rendering entry point painting directly onto targetDc at (width x height).
     bool PaintToDc(HDC                           targetDc,
@@ -81,20 +83,26 @@ public:
                    int                           height,
                    const model::DisplayContext&  displayContext,
                    const model::FormattedSpeeds& speeds,
-                   model::DisplayMode            mode);
+                   model::DisplayMode            mode,
+                   model::SpeedVisibility        visibility = model::SpeedVisibility::Both);
 
     // Renders into the internal cached 32-bit premultiplied ARGB DIB (exposed for pixel alpha tests).
     bool RenderArgbSurface(int                           width,
                            int                           height,
                            const model::DisplayContext&  displayContext,
                            const model::FormattedSpeeds& speeds,
-                           model::DisplayMode            mode);
+                           model::DisplayMode            mode,
+                           model::SpeedVisibility        visibility = model::SpeedVisibility::Both);
 
     // Pure helpers (unit-testable without an HWND):
     static ThemePalette GetPaletteForTheme(model::SystemTheme theme,
                                            model::DisplayMode mode) noexcept;
     static int          ComputeFontHeightPx(int dpi) noexcept;
-    static WidgetLayout ComputeRowLayout(int width, int height, int dpi) noexcept;
+    static WidgetLayout ComputeRowLayout(
+        int                    width,
+        int                    height,
+        int                    dpi,
+        model::SpeedVisibility visibility = model::SpeedVisibility::Both) noexcept;
     static SplitRowText SplitSpeedRow(const std::wstring& formattedText);
 
     // Lightweight state/diagnostic accessors

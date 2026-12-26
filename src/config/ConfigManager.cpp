@@ -55,8 +55,15 @@ model::UserConfiguration ConfigManager::Sanitize(const model::UserConfiguration&
         clean.speedUnit = model::SpeedUnit::BytesPerSec;
     }
 
+    if (clean.speedVisibility != model::SpeedVisibility::Both &&
+        clean.speedVisibility != model::SpeedVisibility::DownloadOnly &&
+        clean.speedVisibility != model::SpeedVisibility::UploadOnly) {
+        clean.speedVisibility = model::SpeedVisibility::Both;
+    }
+
     if (clean.lastActiveTab != model::DashboardTab::Network &&
-        clean.lastActiveTab != model::DashboardTab::Todo) {
+        clean.lastActiveTab != model::DashboardTab::Todo &&
+        clean.lastActiveTab != model::DashboardTab::Settings) {
         clean.lastActiveTab = model::DashboardTab::Network;
     }
 
@@ -76,11 +83,11 @@ model::UserConfiguration ConfigManager::Sanitize(const model::UserConfiguration&
 bool ConfigManager::Equals(const model::UserConfiguration& a,
                            const model::UserConfiguration& b) noexcept {
     return a.displayMode == b.displayMode && a.speedUnit == b.speedUnit &&
-           a.floatingPosX == b.floatingPosX && a.floatingPosY == b.floatingPosY &&
-           a.refreshIntervalMs == b.refreshIntervalMs && a.lastActiveTab == b.lastActiveTab &&
-           a.dashboardMode == b.dashboardMode && a.appWindowX == b.appWindowX &&
-           a.appWindowY == b.appWindowY && a.appWindowWidth == b.appWindowWidth &&
-           a.appWindowHeight == b.appWindowHeight;
+           a.speedVisibility == b.speedVisibility && a.floatingPosX == b.floatingPosX &&
+           a.floatingPosY == b.floatingPosY && a.refreshIntervalMs == b.refreshIntervalMs &&
+           a.lastActiveTab == b.lastActiveTab && a.dashboardMode == b.dashboardMode &&
+           a.appWindowX == b.appWindowX && a.appWindowY == b.appWindowY &&
+           a.appWindowWidth == b.appWindowWidth && a.appWindowHeight == b.appWindowHeight;
 }
 
 model::UserConfiguration ConfigManager::Load() const {
@@ -113,10 +120,23 @@ model::UserConfiguration ConfigManager::Load() const {
     if (ReadDwordValue(guard.key, constants::kRegValRefreshInterval, val)) {
         config.refreshIntervalMs = static_cast<int>(static_cast<int32_t>(val));
     }
+    if (ReadDwordValue(guard.key, constants::kRegValSpeedVisibility, val)) {
+        if (val == static_cast<DWORD>(model::SpeedVisibility::DownloadOnly)) {
+            config.speedVisibility = model::SpeedVisibility::DownloadOnly;
+        } else if (val == static_cast<DWORD>(model::SpeedVisibility::UploadOnly)) {
+            config.speedVisibility = model::SpeedVisibility::UploadOnly;
+        } else {
+            config.speedVisibility = model::SpeedVisibility::Both;
+        }
+    }
     if (ReadDwordValue(guard.key, constants::kRegValLastActiveTab, val)) {
-        config.lastActiveTab = (val == static_cast<DWORD>(model::DashboardTab::Todo))
-                                   ? model::DashboardTab::Todo
-                                   : model::DashboardTab::Network;
+        if (val == static_cast<DWORD>(model::DashboardTab::Todo)) {
+            config.lastActiveTab = model::DashboardTab::Todo;
+        } else if (val == static_cast<DWORD>(model::DashboardTab::Settings)) {
+            config.lastActiveTab = model::DashboardTab::Settings;
+        } else {
+            config.lastActiveTab = model::DashboardTab::Network;
+        }
     }
     if (ReadDwordValue(guard.key, constants::kRegValDashboardMode, val)) {
         config.dashboardMode = (val == static_cast<DWORD>(model::DashboardMode::AppWindow))
@@ -164,6 +184,9 @@ bool ConfigManager::Save(const model::UserConfiguration& config) const {
     ok &= WriteDwordValue(guard.key,
                           constants::kRegValSpeedUnit,
                           static_cast<DWORD>(clean.speedUnit));
+    ok &= WriteDwordValue(guard.key,
+                          constants::kRegValSpeedVisibility,
+                          static_cast<DWORD>(clean.speedVisibility));
     ok &= WriteDwordValue(guard.key,
                           constants::kRegValFloatingPosX,
                           static_cast<DWORD>(static_cast<int32_t>(clean.floatingPosX)));

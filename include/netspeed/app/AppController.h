@@ -27,6 +27,7 @@ struct CommandOutcome {
     bool configChanged        = false;
     bool modeChanged          = false;
     bool unitChanged          = false;
+    bool visibilityChanged    = false;
     bool dashboardModeChanged = false;
     bool requestExit          = false;
 };

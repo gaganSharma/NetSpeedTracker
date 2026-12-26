@@ -63,16 +63,16 @@ void TestFlyoutScalingAndAnchor() {
     // AppWindow positioning: unset coordinates center cleanly inside work area
     netspeed::ui::AppWindowBounds unsetBounds{};
     const RECT centered = FlyoutMenu::ComputeAppWindowRect(unsetBounds, workArea, 96);
-    ExpectEqInt(centered.right - centered.left, 520, "AppWindow_CenteredDefaultWidth96");
-    ExpectEqInt(centered.bottom - centered.top, 420, "AppWindow_CenteredDefaultHeight96");
-    ExpectEqInt(centered.left, (1920 - 520) / 2, "AppWindow_CenteredX");
-    ExpectEqInt(centered.top, (1032 - 420) / 2, "AppWindow_CenteredY");
+    ExpectEqInt(centered.right - centered.left, 640, "AppWindow_CenteredDefaultWidth96");
+    ExpectEqInt(centered.bottom - centered.top, 460, "AppWindow_CenteredDefaultHeight96");
+    ExpectEqInt(centered.left, (1920 - 640) / 2, "AppWindow_CenteredX");
+    ExpectEqInt(centered.top, (1032 - 460) / 2, "AppWindow_CenteredY");
 
     // AppWindow positioning: off-screen saved coords clamp into work area & enforce min size
     netspeed::ui::AppWindowBounds offscreen{3500, -400, 120, 100};
     const RECT clamped = FlyoutMenu::ComputeAppWindowRect(offscreen, workArea, 96);
-    ExpectEqInt(clamped.right - clamped.left, 340, "AppWindow_EnforcesMinWidth96");
-    ExpectEqInt(clamped.bottom - clamped.top, 360, "AppWindow_EnforcesMinHeight96");
+    ExpectEqInt(clamped.right - clamped.left, 480, "AppWindow_EnforcesMinWidth96");
+    ExpectEqInt(clamped.bottom - clamped.top, 410, "AppWindow_EnforcesMinHeight96");
     ExpectTrue(clamped.right <= workArea.right && clamped.left >= workArea.left,
                "AppWindow_ClampsOffscreenX");
     ExpectTrue(clamped.top >= workArea.top && clamped.bottom <= workArea.bottom,
@@ -100,6 +100,7 @@ void TestFlyoutLayoutAndHitTest() {
                 "Flyout_HitTestModeSwitchNetwork");
     checkNetBtn(netLayout.tabNetworkBtn, FlyoutAction::SelectTabNetwork, "Flyout_HitTestTabNetwork");
     checkNetBtn(netLayout.tabTodoBtn, FlyoutAction::SelectTabTodo, "Flyout_HitTestTabTodo");
+    checkNetBtn(netLayout.tabSettingsBtn, FlyoutAction::SelectTabSettings, "Flyout_HitTestTabSettings");
     checkNetBtn(netLayout.modeDockedBtn, FlyoutAction::ModeDocked, "Flyout_HitTestModeDocked");
     checkNetBtn(netLayout.modeFloatingBtn, FlyoutAction::ModeFloating, "Flyout_HitTestModeFloating");
     checkNetBtn(netLayout.unitBytesBtn, FlyoutAction::UnitBytes, "Flyout_HitTestUnitBytes");
@@ -149,15 +150,89 @@ void TestFlyoutLayoutAndHitTest() {
                        .action == FlyoutAction::ToggleDashboardMode,
                "Flyout_HitTestModeSwitchTodo");
 
-    // Responsive AppWindow layout: wider/taller window expands graphCard and todoListRect
-    const auto appLayout = FlyoutMenu::ComputeLayout(640, 480, 96, false);
-    const int  compactGraphH = netLayout.graphCard.bottom - netLayout.graphCard.top;
-    const int  appGraphH     = appLayout.graphCard.bottom - appLayout.graphCard.top;
+    // AppWindow Sidebar layout: Network tab expanded vs. collapsed accordion
+    const auto appNetOpen = FlyoutMenu::ComputeLayout(
+        640, 460, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Network, true);
+    const int compactGraphH = netLayout.graphCard.bottom - netLayout.graphCard.top;
+    const int appGraphH     = appNetOpen.graphCard.bottom - appNetOpen.graphCard.top;
     ExpectTrue(appGraphH > compactGraphH + 100, "AppWindow_GraphCardExpandsVertically");
-    ExpectTrue(appLayout.graphCard.bottom < appLayout.modeDockedBtn.top,
-               "AppWindow_GraphCardNoOverlapControls");
-    ExpectTrue(appLayout.todoListRect.bottom < appLayout.exitBtn.top,
-               "AppWindow_TodoListNoOverlapFooter");
+    ExpectTrue(appNetOpen.sidebarRect.right < appNetOpen.contentRect.left,
+               "AppWindow_SidebarContentDisjoint");
+    ExpectTrue(appNetOpen.tabNetworkBtn.right <= appNetOpen.sidebarRect.right &&
+                   appNetOpen.tabTodoBtn.right <= appNetOpen.sidebarRect.right &&
+                   appNetOpen.modeSwitchBtn.right <= appNetOpen.sidebarRect.right &&
+                   appNetOpen.exitBtn.right <= appNetOpen.sidebarRect.right,
+               "AppWindow_AllMenuButtonsInsideSidebar");
+    ExpectTrue(appNetOpen.modeDockedBtn.right <= appNetOpen.sidebarRect.right &&
+                   appNetOpen.resetBtn.bottom < appNetOpen.modeSwitchBtn.top,
+               "AppWindow_NetworkOptionsInsideSidebarNoOverlap");
+
+    const POINT accNetPt = RectCenter(appNetOpen.optionsToggleBtn);
+    ExpectTrue(FlyoutMenu::HitTest(accNetPt.x, accNetPt.y, DashboardTab::Network, false, appNetOpen)
+                       .action == FlyoutAction::ToggleOptionsSection,
+               "AppWindow_HitTestNetworkOptionsToggle");
+    const POINT dockSidePt = RectCenter(appNetOpen.modeDockedBtn);
+    ExpectTrue(FlyoutMenu::HitTest(dockSidePt.x, dockSidePt.y, DashboardTab::Network, false, appNetOpen)
+                       .action == FlyoutAction::ModeDocked,
+               "AppWindow_HitTestSidebarDockedExpanded");
+
+    // Collapsed Network options hide option buttons cleanly
+    const auto appNetClosed = FlyoutMenu::ComputeLayout(
+        640, 460, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Network, false);
+    ExpectTrue(appNetClosed.modeDockedBtn.right == appNetClosed.modeDockedBtn.left &&
+                   appNetClosed.resetBtn.right == appNetClosed.resetBtn.left,
+               "AppWindow_CollapsedNetworkOptionsEmpty");
+    ExpectTrue(FlyoutMenu::HitTest(dockSidePt.x, dockSidePt.y, DashboardTab::Network, false, appNetClosed)
+                       .action == FlyoutAction::None,
+               "AppWindow_CollapsedNetworkOptionsNotClickable");
+
+    // AppWindow Sidebar layout: To-Do tab expanded vs. collapsed accordion
+    const auto appTodoOpen = FlyoutMenu::ComputeLayout(
+        640, 460, 96, true, netspeed::model::DashboardMode::AppWindow, DashboardTab::Todo, true);
+    ExpectTrue(appTodoOpen.todoAddBtn.right <= appTodoOpen.sidebarRect.right &&
+                   appTodoOpen.todoClearBtn.right <= appTodoOpen.sidebarRect.right,
+               "AppWindow_TodoOptionsInsideSidebar");
+    ExpectTrue(appTodoOpen.todoListRect.left >= appTodoOpen.contentRect.left &&
+                   appTodoOpen.todoListRect.bottom <= 460,
+               "AppWindow_TodoListFillsMainPane");
+    const POINT addSidePt = RectCenter(appTodoOpen.todoAddBtn);
+    ExpectTrue(FlyoutMenu::HitTest(addSidePt.x, addSidePt.y, DashboardTab::Todo, true, appTodoOpen)
+                       .action == FlyoutAction::TodoStartAdd,
+               "AppWindow_HitTestSidebarTodoAddExpanded");
+
+    const auto appTodoClosed = FlyoutMenu::ComputeLayout(
+        640, 460, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Todo, false);
+    ExpectTrue(appTodoClosed.todoAddBtn.right == appTodoClosed.todoAddBtn.left &&
+                   appTodoClosed.todoClearBtn.right == appTodoClosed.todoClearBtn.left,
+               "AppWindow_CollapsedTodoOptionsEmpty");
+
+    // Settings tab hit testing (AppWindow sidebar + cards, and compact Flyout)
+    const auto appSettings = FlyoutMenu::ComputeLayout(
+        640, 460, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Settings, true);
+    ExpectTrue(appSettings.tabSettingsBtn.right <= appSettings.sidebarRect.right,
+               "AppWindow_TabSettingsInsideSidebar");
+    ExpectTrue(appSettings.settingsVisCard.left >= appSettings.contentRect.left &&
+                   appSettings.visDownBtn.left >= appSettings.contentRect.left,
+               "AppWindow_SettingsCardsInsideMainPane");
+    auto checkSettingsHit = [&](const RECT& r, FlyoutAction expected, const char* name) {
+        const POINT c = RectCenter(r);
+        ExpectTrue(FlyoutMenu::HitTest(c.x, c.y, DashboardTab::Settings, false, appSettings).action ==
+                       expected,
+                   name);
+    };
+    checkSettingsHit(appSettings.modeFloatingBtn, FlyoutAction::ModeFloating, "Settings_HitTestFloating");
+    checkSettingsHit(appSettings.unitBitsBtn, FlyoutAction::UnitBits, "Settings_HitTestBits");
+    checkSettingsHit(appSettings.visBothBtn, FlyoutAction::VisBoth, "Settings_HitTestVisBoth");
+    checkSettingsHit(appSettings.visDownBtn, FlyoutAction::VisDownloadOnly, "Settings_HitTestVisDown");
+    checkSettingsHit(appSettings.visUpBtn, FlyoutAction::VisUploadOnly, "Settings_HitTestVisUp");
+    checkSettingsHit(appSettings.resetBtn, FlyoutAction::ResetStats, "Settings_HitTestClearStats");
+
+    const auto flyoutSettings = FlyoutMenu::ComputeLayout(
+        size.width, size.height, 96, false, netspeed::model::DashboardMode::Flyout, DashboardTab::Settings, true);
+    const POINT flyVisPt = RectCenter(flyoutSettings.visUpBtn);
+    ExpectTrue(FlyoutMenu::HitTest(flyVisPt.x, flyVisPt.y, DashboardTab::Settings, false, flyoutSettings)
+                       .action == FlyoutAction::VisUploadOnly,
+               "Flyout_SettingsHitTestVisUp");
 }
 
 void TestFlyoutDibRendering() {
@@ -245,13 +320,26 @@ void TestFlyoutDibRendering() {
     ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "Flyout_PaintToDcLightTodo");
     ExpectTrue(pixelAt(2, 2) == lightPal.background, "Flyout_PaintDrawsLightSurface");
 
-    // Paint AppWindow mode (no custom 1px outer border since OS provides DWM frame)
-    vm.dashboardMode = netspeed::model::DashboardMode::AppWindow;
-    vm.activeTab     = DashboardTab::Network;
-    vm.addingTodo    = false;
-    vm.theme         = SystemTheme::Dark;
+    // Paint AppWindow mode with sidebar (sidebarBackground on left, background on right, no border)
+    vm.dashboardMode   = netspeed::model::DashboardMode::AppWindow;
+    vm.activeTab       = DashboardTab::Network;
+    vm.addingTodo      = false;
+    vm.optionsExpanded = true;
+    vm.theme           = SystemTheme::Dark;
     ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcDarkNetwork");
-    ExpectTrue(pixelAt(0, 0) == darkPal.background, "AppWindow_NoCustomOuterBorder");
+    ExpectTrue(pixelAt(0, 0) == darkPal.sidebarBackground, "AppWindow_DrawsDarkSidebarSurface");
+    ExpectTrue(pixelAt(size.width - 2, 2) == darkPal.background, "AppWindow_DrawsDarkMainSurface");
+
+    vm.activeTab       = DashboardTab::Todo;
+    vm.optionsExpanded = false;
+    vm.theme           = SystemTheme::Light;
+    ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcLightTodoCollapsed");
+    ExpectTrue(pixelAt(0, 0) == lightPal.sidebarBackground, "AppWindow_DrawsLightSidebarSurface");
+
+    vm.activeTab       = DashboardTab::Settings;
+    vm.speedVisibility = netspeed::model::SpeedVisibility::DownloadOnly;
+    vm.theme           = SystemTheme::Dark;
+    ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcDarkSettings");
 
     SelectObject(dc, oldBmp);
     DeleteObject(bmp);

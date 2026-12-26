@@ -46,6 +46,7 @@ void TestSanitizeAndEquals() {
     UserConfiguration raw{};
     raw.displayMode       = static_cast<DisplayMode>(99);
     raw.speedUnit         = static_cast<SpeedUnit>(42);
+    raw.speedVisibility   = static_cast<netspeed::model::SpeedVisibility>(55);
     raw.lastActiveTab     = static_cast<netspeed::model::DashboardTab>(77);
     raw.dashboardMode     = static_cast<netspeed::model::DashboardMode>(88);
     raw.floatingPosX      = -1920;
@@ -57,6 +58,8 @@ void TestSanitizeAndEquals() {
     const auto cleanLow = ConfigManager::Sanitize(raw);
     ExpectTrue(cleanLow.displayMode == DisplayMode::Docked, "Sanitize_InvalidDisplayModeDefaults");
     ExpectTrue(cleanLow.speedUnit == SpeedUnit::BytesPerSec, "Sanitize_InvalidSpeedUnitDefaults");
+    ExpectTrue(cleanLow.speedVisibility == netspeed::model::SpeedVisibility::Both,
+               "Sanitize_InvalidSpeedVisibilityDefaults");
     ExpectTrue(cleanLow.lastActiveTab == netspeed::model::DashboardTab::Network,
                "Sanitize_InvalidLastActiveTabDefaults");
     ExpectTrue(cleanLow.dashboardMode == netspeed::model::DashboardMode::Flyout,
@@ -116,8 +119,12 @@ void TestSanitizeAndEquals() {
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsDashboardModeDiff");
     b = a;
 
-    b.appWindowWidth = 640;
+    b.appWindowWidth = a.appWindowWidth + 100;
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsAppWindowWidthDiff");
+    b = a;
+
+    b.speedVisibility = netspeed::model::SpeedVisibility::UploadOnly;
+    ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsSpeedVisibilityDiff");
 }
 
 void TestIsolatedRegistryRoundTrip() {
@@ -142,6 +149,8 @@ void TestIsolatedRegistryRoundTrip() {
     UserConfiguration custom{};
     custom.displayMode       = DisplayMode::Floating;
     custom.speedUnit         = SpeedUnit::BitsPerSec;
+    custom.speedVisibility   = netspeed::model::SpeedVisibility::DownloadOnly;
+    custom.lastActiveTab     = netspeed::model::DashboardTab::Settings;
     custom.floatingPosX      = -1280;
     custom.floatingPosY      = -240;
     custom.refreshIntervalMs = 500;

@@ -2,14 +2,14 @@
 
 // Application version
 #define VER_MAJOR 1
-#define VER_MINOR 2
-#define VER_PATCH 1
+#define VER_MINOR 4
+#define VER_PATCH 0
 #define VER_BUILD 0
 
 #define VER_FILEVERSION        VER_MAJOR,VER_MINOR,VER_PATCH,VER_BUILD
 #define VER_PRODUCTVERSION     VER_MAJOR,VER_MINOR,VER_PATCH,VER_BUILD
-#define VER_FILEVERSION_STR    "1.2.1.0"
-#define VER_PRODUCTVERSION_STR "1.2.1.0"
+#define VER_FILEVERSION_STR    "1.4.0.0"
+#define VER_PRODUCTVERSION_STR "1.4.0.0"
 
 // Shared Windows VersionInfo metadata
 #define VER_COMPANYNAME_STR    "Gagan Sharma"
@@ -28,4 +28,7 @@
 #define IDM_UNIT_BITS           1011
 #define IDM_DASHBOARD_FLYOUT    1020
 #define IDM_DASHBOARD_APPWINDOW 1021
+#define IDM_VIS_BOTH            1030
+#define IDM_VIS_DOWNLOAD        1031
+#define IDM_VIS_UPLOAD          1032
 #define IDM_EXIT                1099
