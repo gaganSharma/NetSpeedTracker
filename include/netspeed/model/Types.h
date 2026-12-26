@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace netspeed::model {
 
@@ -115,6 +116,69 @@ struct TelemetrySnapshot {
 struct FormattedSpeeds {
     std::wstring downloadText;
     std::wstring uploadText;
+};
+
+// Per-connection / per-app live network activity monitoring models (Window Mode)
+enum class NetworkDirection : uint8_t {
+    Outbound = 0,
+    Inbound  = 1
+};
+
+enum class NetworkProtocol : uint8_t {
+    Tcp = 0,
+    Udp = 1
+};
+
+enum class ProcessCategory : uint8_t {
+    Browser    = 0, // Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Arc, etc.
+    App        = 1, // Visible desktop application
+    Background = 2  // Headless background agent / OS service (OneDrive, svchost, updaters)
+};
+
+enum class ActivityViewMode : uint8_t {
+    ByApp       = 0,
+    Connections = 1
+};
+
+enum class ActivityFilter : uint8_t {
+    All        = 0,
+    Browsers   = 1,
+    Background = 2
+};
+
+struct ConnectionEntry {
+    uint32_t         pid         = 0;
+    std::wstring     processName;
+    ProcessCategory  category    = ProcessCategory::App;
+    NetworkProtocol  protocol    = NetworkProtocol::Tcp;
+    NetworkDirection direction   = NetworkDirection::Outbound;
+    std::wstring     remoteIp;
+    std::wstring     remoteHost; // Resolved domain/hostname (or remoteIp if unresolved)
+    uint16_t         localPort   = 0;
+    uint16_t         remotePort  = 0;
+    double           downloadBps = 0.0;
+    double           uploadBps   = 0.0;
+    bool             isNew       = false;
+};
+
+struct AppNetworkSummary {
+    uint32_t                  pid               = 0;
+    std::wstring              processName;
+    ProcessCategory           category          = ProcessCategory::App;
+    uint32_t                  activeConnections = 0;
+    uint32_t                  outboundCount     = 0;
+    uint32_t                  inboundCount      = 0;
+    std::vector<std::wstring> topHosts;
+    double                    downloadBps       = 0.0;
+    double                    uploadBps         = 0.0;
+    bool                      hasRecentActivity = false;
+};
+
+struct NetworkActivitySnapshot {
+    std::vector<ConnectionEntry>   connections;
+    std::vector<AppNetworkSummary> apps;
+    bool                           hasPerAppByteRates = false;
+    uint64_t                       capturedAtMs       = 0;
 };
 
 } // namespace netspeed::model

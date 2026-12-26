@@ -1,6 +1,7 @@
 #include <iostream>
 
 int RunTelemetryTests();
+int RunNetworkActivityTests();
 int RunCliTests();
 int RunTaskbarTests();
 int RunRendererTests();
@@ -12,6 +13,7 @@ int RunAppTests();
 int main() {
     int failures = 0;
     failures += RunTelemetryTests();
+    failures += RunNetworkActivityTests();
     failures += RunCliTests();
     failures += RunTaskbarTests();
     failures += RunRendererTests();

@@ -26,6 +26,11 @@ enum class FlyoutAction {
     VisBoth,
     VisDownloadOnly,
     VisUploadOnly,
+    ActivityViewByApp,
+    ActivityViewConnections,
+    ActivityFilterAll,
+    ActivityFilterBrowsers,
+    ActivityFilterBackground,
     ResetStats,
     TodoStartAdd,
     TodoAcceptInput,
@@ -104,6 +109,14 @@ struct FlyoutLayout {
     RECT uploadCard            = {0, 0, 0, 0};
     RECT graphCard             = {0, 0, 0, 0};
     RECT graphPlotRect         = {0, 0, 0, 0};
+    RECT activityCard          = {0, 0, 0, 0};
+    RECT activityHeaderRect    = {0, 0, 0, 0};
+    RECT activityViewAppBtn    = {0, 0, 0, 0};
+    RECT activityViewConnsBtn  = {0, 0, 0, 0};
+    RECT activityFilterAllBtn  = {0, 0, 0, 0};
+    RECT activityFilterWebBtn  = {0, 0, 0, 0};
+    RECT activityFilterBgBtn   = {0, 0, 0, 0};
+    RECT activityListRect      = {0, 0, 0, 0};
     RECT modeDockedBtn         = {0, 0, 0, 0};
     RECT modeFloatingBtn       = {0, 0, 0, 0};
     RECT unitBytesBtn          = {0, 0, 0, 0};
@@ -138,19 +151,23 @@ struct FlyoutLayout {
 
 // Snapshot of live state rendered by the flyout / application dashboard window.
 struct FlyoutViewModel {
-    const cli::DashboardStats*         stats         = nullptr;
-    const std::vector<todo::TodoItem>* todos         = nullptr;
-    model::DashboardTab                activeTab     = model::DashboardTab::Network;
-    model::DashboardMode               dashboardMode = model::DashboardMode::Flyout;
-    model::DisplayMode                 displayMode     = model::DisplayMode::Docked;
-    model::SpeedUnit                   speedUnit       = model::SpeedUnit::BytesPerSec;
-    model::SpeedVisibility             speedVisibility = model::SpeedVisibility::Both;
-    model::SystemTheme                 theme         = model::SystemTheme::Dark;
-    int                                dpiScale      = constants::kBaseDpi;
-    bool                               addingTodo      = false;
-    bool                               optionsExpanded = true;
-    int                                todoScroll      = 0;
-    FlyoutHitResult                    hovered{};
+    const cli::DashboardStats*            stats           = nullptr;
+    const model::NetworkActivitySnapshot* activity        = nullptr;
+    const std::vector<todo::TodoItem>*    todos           = nullptr;
+    model::DashboardTab                   activeTab       = model::DashboardTab::Network;
+    model::DashboardMode                  dashboardMode   = model::DashboardMode::Flyout;
+    model::DisplayMode                    displayMode     = model::DisplayMode::Docked;
+    model::SpeedUnit                      speedUnit       = model::SpeedUnit::BytesPerSec;
+    model::SpeedVisibility                speedVisibility = model::SpeedVisibility::Both;
+    model::SystemTheme                    theme           = model::SystemTheme::Dark;
+    int                                   dpiScale        = constants::kBaseDpi;
+    bool                                  addingTodo      = false;
+    bool                                  optionsExpanded = true;
+    int                                   todoScroll      = 0;
+    model::ActivityViewMode               activityView    = model::ActivityViewMode::ByApp;
+    model::ActivityFilter                 activityFilter  = model::ActivityFilter::All;
+    int                                   activityScroll  = 0;
+    FlyoutHitResult                       hovered{};
 };
 
 // Native Windows 11-style tabbed dashboard supporting both compact anchored Widget Flyout
@@ -250,6 +267,7 @@ private:
     void CancelTodoInput();
     void UpdateHover(int x, int y);
     void ScrollTodoList(int deltaNotches);
+    void ScrollActivityList(int deltaNotches);
 
     static LRESULT CALLBACK StaticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT                 HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);

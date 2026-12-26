@@ -63,16 +63,16 @@ void TestFlyoutScalingAndAnchor() {
     // AppWindow positioning: unset coordinates center cleanly inside work area
     netspeed::ui::AppWindowBounds unsetBounds{};
     const RECT centered = FlyoutMenu::ComputeAppWindowRect(unsetBounds, workArea, 96);
-    ExpectEqInt(centered.right - centered.left, 640, "AppWindow_CenteredDefaultWidth96");
-    ExpectEqInt(centered.bottom - centered.top, 460, "AppWindow_CenteredDefaultHeight96");
-    ExpectEqInt(centered.left, (1920 - 640) / 2, "AppWindow_CenteredX");
-    ExpectEqInt(centered.top, (1032 - 460) / 2, "AppWindow_CenteredY");
+    ExpectEqInt(centered.right - centered.left, 700, "AppWindow_CenteredDefaultWidth96");
+    ExpectEqInt(centered.bottom - centered.top, 540, "AppWindow_CenteredDefaultHeight96");
+    ExpectEqInt(centered.left, (1920 - 700) / 2, "AppWindow_CenteredX");
+    ExpectEqInt(centered.top, (1032 - 540) / 2, "AppWindow_CenteredY");
 
     // AppWindow positioning: off-screen saved coords clamp into work area & enforce min size
     netspeed::ui::AppWindowBounds offscreen{3500, -400, 120, 100};
     const RECT clamped = FlyoutMenu::ComputeAppWindowRect(offscreen, workArea, 96);
-    ExpectEqInt(clamped.right - clamped.left, 480, "AppWindow_EnforcesMinWidth96");
-    ExpectEqInt(clamped.bottom - clamped.top, 410, "AppWindow_EnforcesMinHeight96");
+    ExpectEqInt(clamped.right - clamped.left, 520, "AppWindow_EnforcesMinWidth96");
+    ExpectEqInt(clamped.bottom - clamped.top, 440, "AppWindow_EnforcesMinHeight96");
     ExpectTrue(clamped.right <= workArea.right && clamped.left >= workArea.left,
                "AppWindow_ClampsOffscreenX");
     ExpectTrue(clamped.top >= workArea.top && clamped.bottom <= workArea.bottom,
@@ -101,9 +101,10 @@ void TestFlyoutLayoutAndHitTest() {
     checkNetBtn(netLayout.tabNetworkBtn, FlyoutAction::SelectTabNetwork, "Flyout_HitTestTabNetwork");
     checkNetBtn(netLayout.tabTodoBtn, FlyoutAction::SelectTabTodo, "Flyout_HitTestTabTodo");
 
-    // Compact Flyout omits Settings tab, Exit button, and all extra Network/To-Do buttons
+    // Compact Flyout omits Settings tab, Exit button, Network Activity card, and all extra Network/To-Do buttons
     ExpectTrue(netLayout.tabSettingsBtn.right == netLayout.tabSettingsBtn.left &&
                    netLayout.exitBtn.right == netLayout.exitBtn.left &&
+                   netLayout.activityCard.right == netLayout.activityCard.left &&
                    netLayout.modeDockedBtn.right == netLayout.modeDockedBtn.left &&
                    netLayout.modeFloatingBtn.right == netLayout.modeFloatingBtn.left &&
                    netLayout.unitBytesBtn.right == netLayout.unitBytesBtn.left &&
@@ -143,12 +144,24 @@ void TestFlyoutLayoutAndHitTest() {
                        .action == FlyoutAction::ToggleDashboardMode,
                "Flyout_HitTestModeSwitchTodo");
 
-    // AppWindow Sidebar layout: Network tab omits options already in Settings; Settings pinned at bottom
+    // AppWindow Sidebar layout: Network tab splits graph + live Network Activity card; Settings pinned at bottom
     const auto appNetOpen = FlyoutMenu::ComputeLayout(
-        640, 460, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Network, true);
-    const int compactGraphH = netLayout.graphCard.bottom - netLayout.graphCard.top;
-    const int appGraphH     = appNetOpen.graphCard.bottom - appNetOpen.graphCard.top;
-    ExpectTrue(appGraphH > compactGraphH + 100, "AppWindow_GraphCardExpandsVertically");
+        700, 540, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Network, true);
+    ExpectTrue(appNetOpen.graphCard.bottom < appNetOpen.activityCard.top &&
+                   appNetOpen.activityCard.bottom <= 540 &&
+                   appNetOpen.activityCard.left >= appNetOpen.contentRect.left,
+               "AppWindow_GraphAndActivityCardPartitionMainPane");
+    auto checkActBtn = [&](const RECT& r, FlyoutAction expected, const char* name) {
+        const POINT c = RectCenter(r);
+        ExpectTrue(FlyoutMenu::HitTest(c.x, c.y, DashboardTab::Network, false, appNetOpen).action ==
+                       expected,
+                   name);
+    };
+    checkActBtn(appNetOpen.activityViewAppBtn, FlyoutAction::ActivityViewByApp, "AppWindow_HitTestActivityByApp");
+    checkActBtn(appNetOpen.activityViewConnsBtn, FlyoutAction::ActivityViewConnections, "AppWindow_HitTestActivityConns");
+    checkActBtn(appNetOpen.activityFilterAllBtn, FlyoutAction::ActivityFilterAll, "AppWindow_HitTestActivityFilterAll");
+    checkActBtn(appNetOpen.activityFilterWebBtn, FlyoutAction::ActivityFilterBrowsers, "AppWindow_HitTestActivityFilterWeb");
+    checkActBtn(appNetOpen.activityFilterBgBtn, FlyoutAction::ActivityFilterBackground, "AppWindow_HitTestActivityFilterBg");
     ExpectTrue(appNetOpen.sidebarRect.right < appNetOpen.contentRect.left,
                "AppWindow_SidebarContentDisjoint");
     ExpectTrue(appNetOpen.tabNetworkBtn.right <= appNetOpen.sidebarRect.right &&
@@ -319,15 +332,48 @@ void TestFlyoutDibRendering() {
     ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "Flyout_PaintToDcLightTodo");
     ExpectTrue(pixelAt(2, 2) == lightPal.background, "Flyout_PaintDrawsLightSurface");
 
-    // Paint AppWindow mode with sidebar (sidebarBackground on left, background on right, no border)
+    // Paint AppWindow mode with sidebar + live Network Activity card (By App & Connections views)
+    netspeed::model::NetworkActivitySnapshot mockAct{};
+    mockAct.connections.push_back(netspeed::model::ConnectionEntry{
+        101,
+        L"chrome.exe",
+        netspeed::model::ProcessCategory::Browser,
+        netspeed::model::NetworkProtocol::Tcp,
+        netspeed::model::NetworkDirection::Outbound,
+        L"142.250.193.78",
+        L"youtube.com",
+        51234,
+        443,
+        0.0,
+        0.0,
+        true});
+    mockAct.connections.push_back(netspeed::model::ConnectionEntry{
+        202,
+        L"OneDrive.exe",
+        netspeed::model::ProcessCategory::Background,
+        netspeed::model::NetworkProtocol::Tcp,
+        netspeed::model::NetworkDirection::Outbound,
+        L"13.107.42.12",
+        L"onedrive.live.com",
+        52345,
+        443,
+        0.0,
+        0.0,
+        false});
+
+    vm.activity        = &mockAct;
     vm.dashboardMode   = netspeed::model::DashboardMode::AppWindow;
     vm.activeTab       = DashboardTab::Network;
+    vm.activityView    = netspeed::model::ActivityViewMode::ByApp;
     vm.addingTodo      = false;
     vm.optionsExpanded = true;
     vm.theme           = SystemTheme::Dark;
     ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcDarkNetwork");
     ExpectTrue(pixelAt(0, 0) == darkPal.sidebarBackground, "AppWindow_DrawsDarkSidebarSurface");
     ExpectTrue(pixelAt(size.width - 2, 2) == darkPal.background, "AppWindow_DrawsDarkMainSurface");
+
+    vm.activityView = netspeed::model::ActivityViewMode::Connections;
+    ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcConnectionsView");
 
     vm.activeTab       = DashboardTab::Todo;
     vm.optionsExpanded = false;

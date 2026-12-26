@@ -28,13 +28,14 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     src\cli\DashboardStats.cpp ^
     src\config\ConfigManager.cpp ^
     src\taskbar\TaskbarDocker.cpp ^
+    src\telemetry\NetworkActivityMonitor.cpp ^
     src\telemetry\TelemetryEngine.cpp ^
     src\todo\TodoStore.cpp ^
     src\ui\FlyoutMenu.cpp ^
     src\ui\WidgetRenderer.cpp ^
     "%OUT_DIR%\NetSpeedTaskbar.res" ^
     /link /SUBSYSTEM:WINDOWS /MANIFEST:NO ^
-    iphlpapi.lib dwmapi.lib user32.lib gdi32.lib advapi32.lib
+    iphlpapi.lib ws2_32.lib dwmapi.lib user32.lib gdi32.lib advapi32.lib
 
 if errorlevel 1 exit /b 1
 
@@ -52,13 +53,14 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     src\app\AppController.cpp ^
     src\config\ConfigManager.cpp ^
     src\taskbar\TaskbarDocker.cpp ^
+    src\telemetry\NetworkActivityMonitor.cpp ^
     src\telemetry\TelemetryEngine.cpp ^
     src\todo\TodoStore.cpp ^
     src\ui\FlyoutMenu.cpp ^
     src\ui\WidgetRenderer.cpp ^
     "%OUT_DIR%\netspeed-ctl.res" ^
     /link /SUBSYSTEM:CONSOLE ^
-    iphlpapi.lib dwmapi.lib user32.lib gdi32.lib advapi32.lib
+    iphlpapi.lib ws2_32.lib dwmapi.lib user32.lib gdi32.lib advapi32.lib
 
 if errorlevel 1 exit /b 1
 
