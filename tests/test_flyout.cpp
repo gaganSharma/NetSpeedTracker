@@ -150,7 +150,7 @@ void TestFlyoutLayoutAndHitTest() {
                        .action == FlyoutAction::ToggleDashboardMode,
                "Flyout_HitTestModeSwitchTodo");
 
-    // AppWindow Sidebar layout: Network tab expanded vs. collapsed accordion
+    // AppWindow Sidebar layout: Network tab omits options already in Settings; Settings pinned at bottom
     const auto appNetOpen = FlyoutMenu::ComputeLayout(
         640, 460, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Network, true);
     const int compactGraphH = netLayout.graphCard.bottom - netLayout.graphCard.top;
@@ -160,41 +160,34 @@ void TestFlyoutLayoutAndHitTest() {
                "AppWindow_SidebarContentDisjoint");
     ExpectTrue(appNetOpen.tabNetworkBtn.right <= appNetOpen.sidebarRect.right &&
                    appNetOpen.tabTodoBtn.right <= appNetOpen.sidebarRect.right &&
+                   appNetOpen.tabSettingsBtn.right <= appNetOpen.sidebarRect.right &&
                    appNetOpen.modeSwitchBtn.right <= appNetOpen.sidebarRect.right &&
                    appNetOpen.exitBtn.right <= appNetOpen.sidebarRect.right,
                "AppWindow_AllMenuButtonsInsideSidebar");
-    ExpectTrue(appNetOpen.modeDockedBtn.right <= appNetOpen.sidebarRect.right &&
-                   appNetOpen.resetBtn.bottom < appNetOpen.modeSwitchBtn.top,
-               "AppWindow_NetworkOptionsInsideSidebarNoOverlap");
-
-    const POINT accNetPt = RectCenter(appNetOpen.optionsToggleBtn);
-    ExpectTrue(FlyoutMenu::HitTest(accNetPt.x, accNetPt.y, DashboardTab::Network, false, appNetOpen)
-                       .action == FlyoutAction::ToggleOptionsSection,
-               "AppWindow_HitTestNetworkOptionsToggle");
-    const POINT dockSidePt = RectCenter(appNetOpen.modeDockedBtn);
-    ExpectTrue(FlyoutMenu::HitTest(dockSidePt.x, dockSidePt.y, DashboardTab::Network, false, appNetOpen)
-                       .action == FlyoutAction::ModeDocked,
-               "AppWindow_HitTestSidebarDockedExpanded");
-
-    // Collapsed Network options hide option buttons cleanly
-    const auto appNetClosed = FlyoutMenu::ComputeLayout(
-        640, 460, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Network, false);
-    ExpectTrue(appNetClosed.modeDockedBtn.right == appNetClosed.modeDockedBtn.left &&
-                   appNetClosed.resetBtn.right == appNetClosed.resetBtn.left,
-               "AppWindow_CollapsedNetworkOptionsEmpty");
-    ExpectTrue(FlyoutMenu::HitTest(dockSidePt.x, dockSidePt.y, DashboardTab::Network, false, appNetClosed)
-                       .action == FlyoutAction::None,
-               "AppWindow_CollapsedNetworkOptionsNotClickable");
+    ExpectTrue(appNetOpen.tabSettingsBtn.top > appNetOpen.tabTodoBtn.bottom &&
+                   appNetOpen.tabSettingsBtn.bottom < appNetOpen.modeSwitchBtn.top &&
+                   appNetOpen.modeSwitchBtn.bottom < appNetOpen.exitBtn.top,
+               "AppWindow_SettingsPinnedAtBottomAboveFlyoutAndExit");
+    ExpectTrue(appNetOpen.optionsToggleBtn.right == appNetOpen.optionsToggleBtn.left &&
+                   appNetOpen.modeDockedBtn.right == appNetOpen.modeDockedBtn.left &&
+                   appNetOpen.unitBytesBtn.right == appNetOpen.unitBytesBtn.left &&
+                   appNetOpen.resetBtn.right == appNetOpen.resetBtn.left,
+               "AppWindow_NetworkSidebarOmitsSettingsOptions");
 
     // AppWindow Sidebar layout: To-Do tab expanded vs. collapsed accordion
     const auto appTodoOpen = FlyoutMenu::ComputeLayout(
         640, 460, 96, true, netspeed::model::DashboardMode::AppWindow, DashboardTab::Todo, true);
     ExpectTrue(appTodoOpen.todoAddBtn.right <= appTodoOpen.sidebarRect.right &&
-                   appTodoOpen.todoClearBtn.right <= appTodoOpen.sidebarRect.right,
-               "AppWindow_TodoOptionsInsideSidebar");
+                   appTodoOpen.todoClearBtn.right <= appTodoOpen.sidebarRect.right &&
+                   appTodoOpen.todoClearBtn.bottom < appTodoOpen.tabSettingsBtn.top,
+               "AppWindow_TodoOptionsInsideSidebarAboveBottomGroup");
     ExpectTrue(appTodoOpen.todoListRect.left >= appTodoOpen.contentRect.left &&
                    appTodoOpen.todoListRect.bottom <= 460,
                "AppWindow_TodoListFillsMainPane");
+    const POINT accTodoPt = RectCenter(appTodoOpen.optionsToggleBtn);
+    ExpectTrue(FlyoutMenu::HitTest(accTodoPt.x, accTodoPt.y, DashboardTab::Todo, true, appTodoOpen)
+                       .action == FlyoutAction::ToggleOptionsSection,
+               "AppWindow_HitTestTodoOptionsToggle");
     const POINT addSidePt = RectCenter(appTodoOpen.todoAddBtn);
     ExpectTrue(FlyoutMenu::HitTest(addSidePt.x, addSidePt.y, DashboardTab::Todo, true, appTodoOpen)
                        .action == FlyoutAction::TodoStartAdd,
@@ -205,6 +198,9 @@ void TestFlyoutLayoutAndHitTest() {
     ExpectTrue(appTodoClosed.todoAddBtn.right == appTodoClosed.todoAddBtn.left &&
                    appTodoClosed.todoClearBtn.right == appTodoClosed.todoClearBtn.left,
                "AppWindow_CollapsedTodoOptionsEmpty");
+    ExpectTrue(FlyoutMenu::HitTest(addSidePt.x, addSidePt.y, DashboardTab::Todo, false, appTodoClosed)
+                       .action == FlyoutAction::None,
+               "AppWindow_CollapsedTodoOptionsNotClickable");
 
     // Settings tab hit testing (AppWindow sidebar + cards, and compact Flyout)
     const auto appSettings = FlyoutMenu::ComputeLayout(

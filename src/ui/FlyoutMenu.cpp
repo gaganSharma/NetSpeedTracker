@@ -490,9 +490,8 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
 
         const int sLeft  = pad;
         const int sRight = std::max(sLeft + 40, sidebarW - pad);
-        const int sInner = sRight - sLeft;
 
-        // Bottom-pinned sidebar utility actions: [<- Flyout] and [Exit]
+        // Bottom-pinned sidebar group: [Settings], [<- Flyout], and [Exit]
         const int footBtnH = ScaleByDpi(26, dpi);
         const int exitTop  = std::max(pad, height - pad - footBtnH);
         layout.exitBtn     = {sLeft, exitTop, sRight, exitTop + footBtnH};
@@ -500,53 +499,30 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
         const int switchTop  = std::max(pad, exitTop - sGap - footBtnH);
         layout.modeSwitchBtn = {sLeft, switchTop, sRight, switchTop + footBtnH};
 
-        const int sidebarBodyBottom = switchTop - ScaleByDpi(10, dpi);
+        const int settingsTop = std::max(pad, switchTop - sGap - footBtnH);
+        layout.tabSettingsBtn = {sLeft, settingsTop, sRight, settingsTop + footBtnH};
 
-        // Top sidebar branding & vertical tab buttons
+        const int sidebarBodyBottom = settingsTop - ScaleByDpi(10, dpi);
+
+        // Top sidebar branding & primary workspace tabs (Network, To-Do)
         int sy = pad;
         const int brandH        = ScaleByDpi(22, dpi);
         layout.sidebarTitleRect = {sLeft, sy, sRight, sy + brandH};
         sy += brandH + ScaleByDpi(8, dpi);
 
-        const int navBtnH    = ScaleByDpi(26, dpi);
+        const int navBtnH    = ScaleByDpi(28, dpi);
         layout.tabNetworkBtn = {sLeft, sy, sRight, sy + navBtnH};
         sy += navBtnH + ScaleByDpi(4, dpi);
         layout.tabTodoBtn    = {sLeft, sy, sRight, sy + navBtnH};
-        sy += navBtnH + ScaleByDpi(4, dpi);
-        layout.tabSettingsBtn = {sLeft, sy, sRight, sy + navBtnH};
         sy += navBtnH + ScaleByDpi(10, dpi);
 
-        // Expandable context-sensitive options accordion header (Network & To-Do tabs)
+        // Expandable sidebar options accordion for To-Do actions (Network options live in Settings)
         const int accHdrH = ScaleByDpi(24, dpi);
-        if (activeTab != model::DashboardTab::Settings && sy + accHdrH <= sidebarBodyBottom) {
+        if (activeTab == model::DashboardTab::Todo && sy + accHdrH <= sidebarBodyBottom) {
             layout.optionsToggleBtn = {sLeft, sy, sRight, sy + accHdrH};
             sy += accHdrH + sGap;
-        }
 
-        if (optionsExpanded && activeTab != model::DashboardTab::Settings && sy < sidebarBodyBottom) {
-            if (activeTab == model::DashboardTab::Network) {
-                const int lblH = ScaleByDpi(14, dpi);
-                const int optH = ScaleByDpi(24, dpi);
-                const int half = (sInner - 2) / 2;
-
-                if (sy + lblH + 2 + optH <= sidebarBodyBottom) {
-                    layout.optionsPlacementLbl = {sLeft, sy, sRight, sy + lblH};
-                    sy += lblH + 2;
-                    layout.modeDockedBtn   = {sLeft, sy, sLeft + half, sy + optH};
-                    layout.modeFloatingBtn = {sLeft + half + 2, sy, sRight, sy + optH};
-                    sy += optH + sGap;
-                }
-                if (sy + lblH + 2 + optH <= sidebarBodyBottom) {
-                    layout.optionsUnitsLbl = {sLeft, sy, sRight, sy + lblH};
-                    sy += lblH + 2;
-                    layout.unitBytesBtn = {sLeft, sy, sLeft + half, sy + optH};
-                    layout.unitBitsBtn  = {sLeft + half + 2, sy, sRight, sy + optH};
-                    sy += optH + sGap;
-                }
-                if (sy + optH <= sidebarBodyBottom) {
-                    layout.resetBtn = {sLeft, sy, sRight, sy + optH};
-                }
-            } else if (activeTab == model::DashboardTab::Todo) {
+            if (optionsExpanded && sy < sidebarBodyBottom) {
                 const int optH = ScaleByDpi(26, dpi);
                 if (sy + optH <= sidebarBodyBottom) {
                     layout.todoAddBtn = {sLeft, sy, sRight, sy + optH};
@@ -1174,8 +1150,8 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                       DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         }
 
-        if (isNonEmptyRect(layout.modeSwitchBtn)) {
-            drawSidebarDivider(layout.modeSwitchBtn.top - ScaleByDpi(6, dpi));
+        if (isNonEmptyRect(layout.tabSettingsBtn)) {
+            drawSidebarDivider(layout.tabSettingsBtn.top - ScaleByDpi(6, dpi));
         }
 
         // Main Content Pane Header
