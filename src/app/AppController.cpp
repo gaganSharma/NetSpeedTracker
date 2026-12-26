@@ -12,6 +12,7 @@ AppController::AppController(std::wstring mutexName, config::ConfigManager confi
 AppController::~AppController() {
     StopTelemetryTimer();
     StopRecoveryTimer();
+    networkMonitor_.Shutdown();
     flyoutMenu_.Shutdown();
     if (sentinelHwnd_ != nullptr && IsWindow(sentinelHwnd_)) {
         DestroyWindow(sentinelHwnd_);
@@ -407,6 +408,10 @@ void AppController::ReanchorFlyout() {
         return;
     }
     if (flyoutMenu_.IsVisible()) {
+        if (config_.dashboardMode == model::DashboardMode::AppWindow &&
+            config_.lastActiveTab == model::DashboardTab::Network) {
+            networkMonitor_.Poll();
+        }
         flyoutMenu_.UpdateState(BuildFlyoutViewModel());
     }
 }
@@ -447,6 +452,7 @@ bool AppController::RecreateWidgetAfterExplorerRestart() {
 ui::FlyoutViewModel AppController::BuildFlyoutViewModel() const noexcept {
     ui::FlyoutViewModel vm{};
     vm.stats           = &sessionStats_;
+    vm.activity        = &networkMonitor_.LatestSnapshot();
     vm.todos           = &todoStore_.Items();
     vm.activeTab       = config_.lastActiveTab;
     vm.dashboardMode   = config_.dashboardMode;
@@ -468,6 +474,10 @@ ui::AppWindowBounds AppController::BuildAppWindowBounds() const noexcept {
 }
 
 void AppController::OpenDashboard() {
+    if (config_.dashboardMode == model::DashboardMode::AppWindow &&
+        config_.lastActiveTab == model::DashboardTab::Network) {
+        networkMonitor_.Poll();
+    }
     RECT widgetRect{0, 0, 0, 0};
     if (windowState_.hwnd != nullptr && IsWindow(windowState_.hwnd)) {
         GetWindowRect(windowState_.hwnd, &widgetRect);
@@ -510,6 +520,9 @@ void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
             if (config_.lastActiveTab != model::DashboardTab::Network) {
                 config_.lastActiveTab = model::DashboardTab::Network;
                 SaveConfigIfDirty();
+                if (config_.dashboardMode == model::DashboardMode::AppWindow) {
+                    networkMonitor_.Poll();
+                }
                 flyoutMenu_.UpdateState(BuildFlyoutViewModel());
             }
             break;
@@ -629,6 +642,10 @@ void AppController::OnTimerTick() {
     RenderWidget();
 
     if (flyoutMenu_.IsVisible()) {
+        if (config_.dashboardMode == model::DashboardMode::AppWindow &&
+            config_.lastActiveTab == model::DashboardTab::Network) {
+            networkMonitor_.Poll();
+        }
         flyoutMenu_.UpdateState(BuildFlyoutViewModel());
     }
 }
@@ -782,6 +799,10 @@ void AppController::OnDpiChanged(int newDpi, const RECT* suggestedRect) {
 
     RenderWidget();
     if (flyoutMenu_.IsVisible()) {
+        if (config_.dashboardMode == model::DashboardMode::AppWindow &&
+            config_.lastActiveTab == model::DashboardTab::Network) {
+            networkMonitor_.Poll();
+        }
         flyoutMenu_.UpdateState(BuildFlyoutViewModel());
     }
 }
@@ -797,6 +818,10 @@ void AppController::OnDisplayOrThemeChanged() {
         RenderWidget();
     }
     if (flyoutMenu_.IsVisible()) {
+        if (config_.dashboardMode == model::DashboardMode::AppWindow &&
+            config_.lastActiveTab == model::DashboardTab::Network) {
+            networkMonitor_.Poll();
+        }
         flyoutMenu_.UpdateState(BuildFlyoutViewModel());
     }
 }

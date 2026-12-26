@@ -5,6 +5,7 @@
 #include "netspeed/core/Constants.h"
 #include "netspeed/model/Types.h"
 #include "netspeed/taskbar/TaskbarDocker.h"
+#include "netspeed/telemetry/NetworkActivityMonitor.h"
 #include "netspeed/telemetry/TelemetryEngine.h"
 #include "netspeed/todo/TodoStore.h"
 #include "netspeed/ui/FlyoutMenu.h"
@@ -120,8 +121,9 @@ private:
     model::DisplayContext    displayContext_{};
     model::FormattedSpeeds   latestSpeeds_{};
 
-    config::ConfigManager      configManager_;
-    telemetry::TelemetryEngine telemetryEngine_{};
+    config::ConfigManager             configManager_;
+    telemetry::TelemetryEngine        telemetryEngine_{};
+    telemetry::NetworkActivityMonitor networkMonitor_{};
     cli::DashboardStats        sessionStats_{60};
     todo::TodoStore            todoStore_{};
     taskbar::TaskbarDocker     taskbarDocker_{};
