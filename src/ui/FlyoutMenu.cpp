@@ -567,22 +567,20 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
                                     layout.graphCard.bottom - plotPadB};
         }
 
-        // To-Do tab content: optional inline long-text input + full-height scrollable checklist
+        // To-Do tab content: always-visible direct long-text input on top + full-height checklist
         {
-            int ty = cy;
-            if (addingTodo) {
-                const int inputH    = ScaleByDpi(30, dpi);
-                const int acceptW   = ScaleByDpi(36, dpi);
-                layout.todoInputBox = {cLeft, ty, cRight - acceptW - ScaleByDpi(6, dpi), ty + inputH};
-                const int editPadX  = ScaleByDpi(6, dpi);
-                const int editPadY  = ScaleByDpi(5, dpi);
-                layout.todoEditRect = {layout.todoInputBox.left + editPadX,
-                                       layout.todoInputBox.top + editPadY,
-                                       layout.todoInputBox.right - editPadX,
-                                       layout.todoInputBox.bottom - editPadY};
-                layout.todoAcceptBtn = {cRight - acceptW, ty, cRight, ty + inputH};
-                ty += inputH + cGap;
-            }
+            int       ty        = cy;
+            const int inputH    = ScaleByDpi(32, dpi);
+            const int acceptW   = ScaleByDpi(38, dpi);
+            layout.todoInputBox = {cLeft, ty, cRight - acceptW - ScaleByDpi(6, dpi), ty + inputH};
+            const int editPadX  = ScaleByDpi(8, dpi);
+            const int editPadY  = ScaleByDpi(6, dpi);
+            layout.todoEditRect = {layout.todoInputBox.left + editPadX,
+                                   layout.todoInputBox.top + editPadY,
+                                   layout.todoInputBox.right - editPadX,
+                                   layout.todoInputBox.bottom - editPadY};
+            layout.todoAcceptBtn = {cRight - acceptW, ty, cRight, ty + inputH};
+            ty += inputH + cGap;
 
             const int listBottom = std::max(ty + ScaleByDpi(40, dpi), contentBottom);
             layout.todoListRect  = {cLeft, ty, cRight, listBottom};
@@ -891,9 +889,10 @@ FlyoutHitResult FlyoutMenu::HitTest(int                              x,
     if (PointInRect(x, y, layout.todoAddBtn)) {
         return {FlyoutAction::TodoStartAdd, 0};
     }
-    if (addingTodo && PointInRect(x, y, layout.todoAcceptBtn)) {
+    if (PointInRect(x, y, layout.todoAcceptBtn)) {
         return {FlyoutAction::TodoAcceptInput, 0};
     }
+    (void)addingTodo;
     if (PointInRect(x, y, layout.todoClearBtn)) {
         return {FlyoutAction::TodoClearCompleted, 0};
     }
@@ -1473,8 +1472,8 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                    viewModel.hovered.action == FlyoutAction::TodoStartAdd,
                    false);
 
-        // Expandable single-line long-text input container + accept checkmark button
-        if (viewModel.addingTodo) {
+        // Direct (AppWindow) or expandable (Flyout) single-line long-text input + accept button
+        if (isNonEmptyRect(layout.todoInputBox)) {
             DrawRoundedPanel(memDc, layout.todoInputBox, btnRad, pal.inputBg, pal.buttonActive);
             drawButton(layout.todoAcceptBtn,
                        L"\x2714",
@@ -1492,8 +1491,11 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
             SelectObject(memDc, smallFont_);
             SetTextColor(memDc, pal.textSecondary);
             RECT emptyRect = layout.todoListRect;
+            const wchar_t* emptyPrompt =
+                isAppWindow ? L"No tasks yet \x2014 type above and press Enter"
+                            : L"No tasks yet \x2014 click Add+ to create one";
             DrawTextW(memDc,
-                      L"No tasks yet \x2014 click Add+ to create one",
+                      emptyPrompt,
                       -1,
                       &emptyRect,
                       DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
@@ -1687,19 +1689,29 @@ void FlyoutMenu::SyncEditControlVisibility() {
         return;
     }
 
-    if (viewModel_.activeTab == model::DashboardTab::Todo && viewModel_.addingTodo) {
-        const RECT& r = layout_.todoEditRect;
-        SetWindowPos(editHwnd_,
-                     HWND_TOP,
-                     r.left,
-                     r.top,
-                     std::max<int>(10, r.right - r.left),
-                     std::max<int>(10, r.bottom - r.top),
-                     SWP_SHOWWINDOW);
-        if (smallFont_ != nullptr) {
-            SendMessageW(editHwnd_, WM_SETFONT, reinterpret_cast<WPARAM>(smallFont_), TRUE);
+    const bool showEdit = (viewModel_.activeTab == model::DashboardTab::Todo) &&
+                          (windowMode_ == model::DashboardMode::AppWindow || viewModel_.addingTodo);
+    if (showEdit) {
+        const RECT& r     = layout_.todoEditRect;
+        const int   wantW = std::max<int>(10, r.right - r.left);
+        const int   wantH = std::max<int>(10, r.bottom - r.top);
+
+        // Avoid redundant SetWindowPos/WM_SETFONT on 1 Hz ticks so active typing never flickers.
+        RECT curClient{0, 0, 0, 0};
+        if (GetWindowRect(editHwnd_, &curClient) && hwnd_ != nullptr) {
+            MapWindowPoints(nullptr, hwnd_, reinterpret_cast<LPPOINT>(&curClient), 2);
         }
-    } else {
+        const bool alreadyVisible = (IsWindowVisible(editHwnd_) != FALSE);
+        const bool geomMatches    = (curClient.left == r.left && curClient.top == r.top &&
+                                     (curClient.right - curClient.left) == wantW &&
+                                     (curClient.bottom - curClient.top) == wantH);
+        if (!alreadyVisible || !geomMatches) {
+            SetWindowPos(editHwnd_, HWND_TOP, r.left, r.top, wantW, wantH, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+            if (!alreadyVisible && smallFont_ != nullptr) {
+                SendMessageW(editHwnd_, WM_SETFONT, reinterpret_cast<WPARAM>(smallFont_), TRUE);
+            }
+        }
+    } else if (IsWindowVisible(editHwnd_) != FALSE) {
         ShowWindow(editHwnd_, SW_HIDE);
     }
 }
@@ -1749,7 +1761,9 @@ void FlyoutMenu::BeginTodoInput() {
     SyncEditControlVisibility();
 
     if (editHwnd_ != nullptr && IsWindow(editHwnd_)) {
-        SetWindowTextW(editHwnd_, L"");
+        if (windowMode_ == model::DashboardMode::Flyout) {
+            SetWindowTextW(editHwnd_, L"");
+        }
         SetFocus(editHwnd_);
     }
     if (hwnd_ != nullptr && IsWindow(hwnd_)) {
@@ -1758,7 +1772,10 @@ void FlyoutMenu::BeginTodoInput() {
 }
 
 void FlyoutMenu::CommitTodoInput() {
-    if (!viewModel_.addingTodo) {
+    const bool isAlwaysVisible =
+        (windowMode_ == model::DashboardMode::AppWindow &&
+         viewModel_.activeTab == model::DashboardTab::Todo);
+    if (!viewModel_.addingTodo && !isAlwaysVisible) {
         return;
     }
 
@@ -1779,7 +1796,9 @@ void FlyoutMenu::CommitTodoInput() {
     RecalculateLayoutFromClient();
     SyncEditControlVisibility();
 
-    if (hwnd_ != nullptr && IsWindow(hwnd_)) {
+    if (isAlwaysVisible && editHwnd_ != nullptr && IsWindow(editHwnd_)) {
+        SetFocus(editHwnd_);
+    } else if (hwnd_ != nullptr && IsWindow(hwnd_)) {
         SetFocus(hwnd_);
     }
 
@@ -1793,7 +1812,10 @@ void FlyoutMenu::CommitTodoInput() {
 }
 
 void FlyoutMenu::CancelTodoInput() {
-    if (!viewModel_.addingTodo) {
+    const bool isAlwaysVisible =
+        (windowMode_ == model::DashboardMode::AppWindow &&
+         viewModel_.activeTab == model::DashboardTab::Todo);
+    if (!viewModel_.addingTodo && !isAlwaysVisible) {
         return;
     }
 
@@ -1971,6 +1993,13 @@ LRESULT FlyoutMenu::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
             }
             if (hit.action == FlyoutAction::TodoAcceptInput) {
                 CommitTodoInput();
+                return 0;
+            }
+            if (hit.action == FlyoutAction::None &&
+                viewModel_.activeTab == model::DashboardTab::Todo &&
+                PointInRect(x, y, layout_.todoInputBox) && editHwnd_ != nullptr &&
+                IsWindow(editHwnd_)) {
+                SetFocus(editHwnd_);
                 return 0;
             }
             if (hit.action != FlyoutAction::None && onAction_) {

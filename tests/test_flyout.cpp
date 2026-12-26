@@ -201,6 +201,14 @@ void TestFlyoutLayoutAndHitTest() {
     ExpectTrue(FlyoutMenu::HitTest(addSidePt.x, addSidePt.y, DashboardTab::Todo, false, appTodoClosed)
                        .action == FlyoutAction::None,
                "AppWindow_CollapsedTodoOptionsNotClickable");
+    // Direct To-Do input box & accept button are ALWAYS visible on top in AppWindow mode (even addingTodo=false)
+    ExpectTrue(appTodoClosed.todoInputBox.right > appTodoClosed.todoInputBox.left &&
+                   appTodoClosed.todoInputBox.bottom < appTodoClosed.todoListRect.top,
+               "AppWindow_DirectTodoInputAlwaysVisibleOnTop");
+    const POINT appAcceptPt = RectCenter(appTodoClosed.todoAcceptBtn);
+    ExpectTrue(FlyoutMenu::HitTest(appAcceptPt.x, appAcceptPt.y, DashboardTab::Todo, false, appTodoClosed)
+                       .action == FlyoutAction::TodoAcceptInput,
+               "AppWindow_DirectTodoAcceptHitTestWithoutAddingFlag");
 
     // Settings tab hit testing (AppWindow sidebar + cards, and compact Flyout)
     const auto appSettings = FlyoutMenu::ComputeLayout(
