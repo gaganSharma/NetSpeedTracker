@@ -100,53 +100,46 @@ void TestFlyoutLayoutAndHitTest() {
                 "Flyout_HitTestModeSwitchNetwork");
     checkNetBtn(netLayout.tabNetworkBtn, FlyoutAction::SelectTabNetwork, "Flyout_HitTestTabNetwork");
     checkNetBtn(netLayout.tabTodoBtn, FlyoutAction::SelectTabTodo, "Flyout_HitTestTabTodo");
-    checkNetBtn(netLayout.tabSettingsBtn, FlyoutAction::SelectTabSettings, "Flyout_HitTestTabSettings");
-    checkNetBtn(netLayout.modeDockedBtn, FlyoutAction::ModeDocked, "Flyout_HitTestModeDocked");
-    checkNetBtn(netLayout.modeFloatingBtn, FlyoutAction::ModeFloating, "Flyout_HitTestModeFloating");
-    checkNetBtn(netLayout.unitBytesBtn, FlyoutAction::UnitBytes, "Flyout_HitTestUnitBytes");
-    checkNetBtn(netLayout.unitBitsBtn, FlyoutAction::UnitBits, "Flyout_HitTestUnitBits");
-    checkNetBtn(netLayout.resetBtn, FlyoutAction::ResetStats, "Flyout_HitTestResetStats");
-    checkNetBtn(netLayout.exitBtn, FlyoutAction::Exit, "Flyout_HitTestExit");
+
+    // Compact Flyout omits Settings tab, Exit button, and all extra Network/To-Do buttons
+    ExpectTrue(netLayout.tabSettingsBtn.right == netLayout.tabSettingsBtn.left &&
+                   netLayout.exitBtn.right == netLayout.exitBtn.left &&
+                   netLayout.modeDockedBtn.right == netLayout.modeDockedBtn.left &&
+                   netLayout.modeFloatingBtn.right == netLayout.modeFloatingBtn.left &&
+                   netLayout.unitBytesBtn.right == netLayout.unitBytesBtn.left &&
+                   netLayout.unitBitsBtn.right == netLayout.unitBitsBtn.left &&
+                   netLayout.resetBtn.right == netLayout.resetBtn.left,
+               "Flyout_OmitsSettingsExitAndExtraNetworkButtons");
 
     const POINT hdr = RectCenter(netLayout.headerRect);
     ExpectTrue(FlyoutMenu::HitTest(hdr.x, hdr.y, DashboardTab::Network, false, netLayout).action ==
                    FlyoutAction::None,
                "Flyout_HitTestHeaderIsNone");
 
-    // To-Do tab hit testing (including Add+, Accept checkmark, checkbox toggle, and delete)
-    const auto todoLayout = FlyoutMenu::ComputeLayout(size.width, size.height, 96, true);
+    // Compact Flyout To-Do tab: checkbox list works cleanly with zero action/delete buttons
+    const auto todoLayout = FlyoutMenu::ComputeLayout(size.width, size.height, 96, false);
     const std::vector<TodoItem> items = {
         TodoItem{42, L"Ship To-Do dashboard", false},
         TodoItem{41, L"Write unit tests", true},
     };
-    const auto rows = FlyoutMenu::ComputeTodoRows(todoLayout.todoListRect, items, 0, 96);
-    ExpectEqInt(static_cast<int>(rows.size()), 2, "Flyout_TodoRowsCount");
+    const auto flyoutRows =
+        FlyoutMenu::ComputeTodoRows(todoLayout.todoListRect, items, 0, 96, false);
+    ExpectEqInt(static_cast<int>(flyoutRows.size()), 2, "Flyout_TodoRowsCount");
+    ExpectTrue(todoLayout.todoAddBtn.right == todoLayout.todoAddBtn.left &&
+                   todoLayout.todoAcceptBtn.right == todoLayout.todoAcceptBtn.left &&
+                   todoLayout.todoClearBtn.right == todoLayout.todoClearBtn.left &&
+                   flyoutRows[0].deleteBtn.right == flyoutRows[0].deleteBtn.left,
+               "Flyout_TodoOmitsAllButtons");
 
-    const POINT addPt = RectCenter(todoLayout.todoAddBtn);
-    ExpectTrue(FlyoutMenu::HitTest(addPt.x, addPt.y, DashboardTab::Todo, true, todoLayout, rows)
-                       .action == FlyoutAction::TodoStartAdd,
-               "Flyout_HitTestTodoAddBtn");
-
-    const POINT okPt = RectCenter(todoLayout.todoAcceptBtn);
-    ExpectTrue(FlyoutMenu::HitTest(okPt.x, okPt.y, DashboardTab::Todo, true, todoLayout, rows)
-                       .action == FlyoutAction::TodoAcceptInput,
-               "Flyout_HitTestTodoAcceptBtn");
-
-    const POINT chkPt = RectCenter(rows[0].checkRect);
+    const POINT chkPt = RectCenter(flyoutRows[0].checkRect);
     const auto  chkHit =
-        FlyoutMenu::HitTest(chkPt.x, chkPt.y, DashboardTab::Todo, true, todoLayout, rows);
+        FlyoutMenu::HitTest(chkPt.x, chkPt.y, DashboardTab::Todo, false, todoLayout, flyoutRows);
     ExpectTrue(chkHit.action == FlyoutAction::TodoToggleItem && chkHit.itemId == 42,
                "Flyout_HitTestTodoToggleCheckbox");
 
-    const POINT delPt = RectCenter(rows[1].deleteBtn);
-    const auto  delHit =
-        FlyoutMenu::HitTest(delPt.x, delPt.y, DashboardTab::Todo, true, todoLayout, rows);
-    ExpectTrue(delHit.action == FlyoutAction::TodoDeleteItem && delHit.itemId == 41,
-               "Flyout_HitTestTodoDeleteBtn");
-
     const POINT switchTodoPt = RectCenter(todoLayout.modeSwitchBtn);
     ExpectTrue(FlyoutMenu::HitTest(
-                   switchTodoPt.x, switchTodoPt.y, DashboardTab::Todo, true, todoLayout, rows)
+                   switchTodoPt.x, switchTodoPt.y, DashboardTab::Todo, false, todoLayout, flyoutRows)
                        .action == FlyoutAction::ToggleDashboardMode,
                "Flyout_HitTestModeSwitchTodo");
 
@@ -174,9 +167,11 @@ void TestFlyoutLayoutAndHitTest() {
                    appNetOpen.resetBtn.right == appNetOpen.resetBtn.left,
                "AppWindow_NetworkSidebarOmitsSettingsOptions");
 
-    // AppWindow Sidebar layout: To-Do tab expanded vs. collapsed accordion
+    // AppWindow Sidebar layout: To-Do tab expanded vs. collapsed accordion + row delete button
     const auto appTodoOpen = FlyoutMenu::ComputeLayout(
         640, 460, 96, true, netspeed::model::DashboardMode::AppWindow, DashboardTab::Todo, true);
+    const auto appTodoRows =
+        FlyoutMenu::ComputeTodoRows(appTodoOpen.todoListRect, items, 0, 96, true);
     ExpectTrue(appTodoOpen.todoAddBtn.right <= appTodoOpen.sidebarRect.right &&
                    appTodoOpen.todoClearBtn.right <= appTodoOpen.sidebarRect.right &&
                    appTodoOpen.todoClearBtn.bottom < appTodoOpen.tabSettingsBtn.top,
@@ -192,6 +187,11 @@ void TestFlyoutLayoutAndHitTest() {
     ExpectTrue(FlyoutMenu::HitTest(addSidePt.x, addSidePt.y, DashboardTab::Todo, true, appTodoOpen)
                        .action == FlyoutAction::TodoStartAdd,
                "AppWindow_HitTestSidebarTodoAddExpanded");
+    const POINT delPt = RectCenter(appTodoRows[1].deleteBtn);
+    const auto  delHit =
+        FlyoutMenu::HitTest(delPt.x, delPt.y, DashboardTab::Todo, true, appTodoOpen, appTodoRows);
+    ExpectTrue(delHit.action == FlyoutAction::TodoDeleteItem && delHit.itemId == 41,
+               "AppWindow_HitTestTodoDeleteBtn");
 
     const auto appTodoClosed = FlyoutMenu::ComputeLayout(
         640, 460, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Todo, false);
@@ -210,7 +210,7 @@ void TestFlyoutLayoutAndHitTest() {
                        .action == FlyoutAction::TodoAcceptInput,
                "AppWindow_DirectTodoAcceptHitTestWithoutAddingFlag");
 
-    // Settings tab hit testing (AppWindow sidebar + cards, and compact Flyout)
+    // Settings tab hit testing (AppWindow sidebar + cards)
     const auto appSettings = FlyoutMenu::ComputeLayout(
         640, 460, 96, false, netspeed::model::DashboardMode::AppWindow, DashboardTab::Settings, true);
     ExpectTrue(appSettings.tabSettingsBtn.right <= appSettings.sidebarRect.right,
@@ -224,19 +224,14 @@ void TestFlyoutLayoutAndHitTest() {
                        expected,
                    name);
     };
+    checkSettingsHit(appSettings.tabSettingsBtn, FlyoutAction::SelectTabSettings, "AppWindow_HitTestTabSettings");
+    checkSettingsHit(appSettings.exitBtn, FlyoutAction::Exit, "AppWindow_HitTestExit");
     checkSettingsHit(appSettings.modeFloatingBtn, FlyoutAction::ModeFloating, "Settings_HitTestFloating");
     checkSettingsHit(appSettings.unitBitsBtn, FlyoutAction::UnitBits, "Settings_HitTestBits");
     checkSettingsHit(appSettings.visBothBtn, FlyoutAction::VisBoth, "Settings_HitTestVisBoth");
     checkSettingsHit(appSettings.visDownBtn, FlyoutAction::VisDownloadOnly, "Settings_HitTestVisDown");
     checkSettingsHit(appSettings.visUpBtn, FlyoutAction::VisUploadOnly, "Settings_HitTestVisUp");
     checkSettingsHit(appSettings.resetBtn, FlyoutAction::ResetStats, "Settings_HitTestClearStats");
-
-    const auto flyoutSettings = FlyoutMenu::ComputeLayout(
-        size.width, size.height, 96, false, netspeed::model::DashboardMode::Flyout, DashboardTab::Settings, true);
-    const POINT flyVisPt = RectCenter(flyoutSettings.visUpBtn);
-    ExpectTrue(FlyoutMenu::HitTest(flyVisPt.x, flyVisPt.y, DashboardTab::Settings, false, flyoutSettings)
-                       .action == FlyoutAction::VisUploadOnly,
-               "Flyout_SettingsHitTestVisUp");
 }
 
 void TestFlyoutDibRendering() {

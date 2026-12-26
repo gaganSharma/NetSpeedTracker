@@ -224,7 +224,8 @@ public:
     static std::vector<TodoRowRects> ComputeTodoRows(const RECT&                        listRect,
                                                      const std::vector<todo::TodoItem>& items,
                                                      int                                scrollOffset,
-                                                     int                                dpi);
+                                                     int                                dpi,
+                                                     bool                               includeDeleteBtn = true);
     static FlyoutHitResult           HitTest(int                                x,
                                              int                                y,
                                              model::DashboardTab                activeTab,

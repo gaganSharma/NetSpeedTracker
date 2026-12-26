@@ -145,6 +145,9 @@ CommandOutcome AppController::ReduceCommand(UINT                      commandId,
         case IDM_DASHBOARD_FLYOUT:
             if (config.dashboardMode != model::DashboardMode::Flyout) {
                 config.dashboardMode         = model::DashboardMode::Flyout;
+                if (config.lastActiveTab == model::DashboardTab::Settings) {
+                    config.lastActiveTab = model::DashboardTab::Network;
+                }
                 outcome.configChanged        = true;
                 outcome.dashboardModeChanged = true;
             }
