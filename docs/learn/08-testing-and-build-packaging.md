@@ -3,13 +3,13 @@
 > **Previous**: [Chapter 7: CLI Command Center & ANSI TUI](07-cli-tui-and-ansi-dashboard.md) · **Back to Index**: [Learning Guide Index](README.md)
 
 ## Learning Objectives
-- Learn how to unit-test a native Win32 C++ codebase with **zero external test frameworks** (279 assertions across 8 suites).
+- Learn how to unit-test a native Win32 C++ codebase with **zero external test frameworks** (377 assertions across 10 suites).
 - Master the **Pure Functional Seam** and **Headless 32-bit DIB & ARGB Pixel Testing** patterns.
-- Learn safe OS-level testing via injectable Registry subkeys and PID-scoped named mutexes.
-- Understand Win32 application manifests (`PerMonitorV2`, `asInvoker`), multi-resolution `.ico` icons (`IDI_APP_ICON`), `VS_VERSION_INFO` resources (`.rc`), SemVer `package.json` versioned builds (`build/vX.Y.Z/`), `run_latest.bat`, static library layering in `CMakeLists.txt`, and MSVC vs. MinGW/TDM-GCC packaging.
+- Learn safe OS-level testing via injectable Registry subkeys, temporary TSV storage paths, and PID-scoped named mutexes.
+- Understand Win32 application manifests (`PerMonitorV2`, `asInvoker`), multi-resolution `.ico` icons (`IDI_APP_ICON`), `VS_VERSION_INFO` resources (`.rc`), SemVer `package.json` versioned builds (`build/vX.Y.Z/`), `run_latest.bat`, static library layering (`ws2_32` + `iphlpapi` + `dwmapi`), and MSVC vs. MinGW/TDM-GCC packaging.
 
 ## Files Covered
-- `tests/test_main.cpp` and `tests/test_*.cpp` (all 8 suites)
+- `tests/test_main.cpp` and `tests/test_*.cpp` (all 10 suites)
 - `package.json`, `run_latest.bat`, `scripts/build_release.ps1`
 - `resources/resource.h`, `resources/NetSpeedTaskbar.ico`, `resources/NetSpeedTaskbar.manifest`, `resources/NetSpeedTaskbar.rc`, `resources/netspeed-ctl.rc`
 - `CMakeLists.txt`, `CMakePresets.json`, `Makefile`, `scripts/build_mingw.ps1`, `scripts/build_msvc.bat`
@@ -22,28 +22,28 @@ Notice how the build graph shares compiled modules cleanly without duplicating s
 
 ```mermaid
 flowchart TD
-    Core["netspeed_core (STATIC LIB)<br/>AppController, DashboardStats, ConfigManager,<br/>TodoStore, TaskbarDocker, TelemetryEngine,<br/>FlyoutMenu, WidgetRenderer"]
+    Core["netspeed_core (STATIC LIB)<br/>AppController, DashboardStats, ConfigManager,<br/>TodoStore, TaskbarDocker, TelemetryEngine,<br/>NetworkActivityMonitor, HostLookupStore,<br/>FlyoutMenu, WidgetRenderer<br/>(links iphlpapi, ws2_32, dwmapi, gdi32, user32, advapi32)"]
     CliCore["netspeed_cli_core (STATIC LIB)<br/>SparklineRenderer, ConsoleSession, CommandCenter"]
     Core --> Gui["NetSpeedTaskbar.exe<br/>(WIN32 GUI + NetSpeedTaskbar.rc)"]
     Core --> CliCore
     CliCore --> Cli["netspeed-ctl.exe<br/>(CONSOLE + netspeed-ctl.rc)"]
-    CliCore --> Tests["netspeed_tests.exe<br/>(8 Test Suites, 279 Assertions)"]
+    CliCore --> Tests["netspeed_tests.exe<br/>(10 Test Suites, 377 Assertions)"]
 ```
 
 ---
 
 ## Annotated Code Walkthrough
 
-### 1. Four Testing Patterns Used Across Our 279 Assertions
+### 1. Four Testing Patterns Used Across Our 377 Assertions
 
 Win32 GUI apps are notoriously hard to unit test—unless you design clean **seams** into every module:
 
 | Pattern | Example in This Codebase | Why It Works |
 | :--- | :--- | :--- |
-| **1. Pure Static Math & State Reducers** | `TelemetryEngine::ComputeClampedRate`, `TaskbarDocker::ComputeDockedGeometry`, `AppController::ReduceCommand`, `AppController::ClassifyWidgetDestroy`, `FlyoutMenu::HitTest`, `CommandCenter::ParseCommand` | Zero OS side effects; runs identically on any Windows machine or headless CI server in microseconds. |
-| **2. Pure Data Injection Seam** | `TelemetryEngine::IngestSample(tickMs, readings)` & `TodoStore` temp-file round-trip (`test_todo.cpp`) | Tests multi-NIC joins, disconnects, sleep spikes, counter resets, and UTF-8 task persistence deterministically without live network traffic or touching user data! |
-| **3. Real 32-Bit DIB & Premultiplied ARGB Pixel Verification** | `WidgetRenderer::PaintToDc` & `RenderArgbSurface` (`test_renderer.cpp`), `FlyoutMenu::PaintToDc` (`test_flyout.cpp`) | Allocates an in-memory 32-bit `CreateDIBSection`, runs the real GDI/ARGB renderer, and reads raw BGRA pixels to assert exact `alpha = 1` Docked hit-test corners, Floating borders, and non-background text ink! |
-| **4. PID-Scoped Isolated OS Resources** | `ConfigManager(L"Software\\NetSpeedTaskbar_UnitTest_" + pid)` + `TempRegistryTreeGuard` (`test_config.cpp`), `AppController(L"Local\\NetSpeedTaskbar_UnitTest_" + pid)` (`test_app.cpp`) | Tests real Windows Registry and named-mutex APIs without ever touching the user's real settings or conflicting with a running `NetSpeedTaskbar.exe`! |
+| **1. Pure Static Math & State Reducers** | `TelemetryEngine::ComputeClampedRate`, `NetworkActivityMonitor::ClassifyProcess` / `InferDirection`, `HostLookupStore::ExtractSiteLabelFromBrowserTitle` / `InferProviderFromIp`, `TaskbarDocker::ComputeDockedGeometry`, `AppController::ReduceCommand` / `ClassifyWidgetDestroy`, `FlyoutMenu::HitTest`, `CommandCenter::ParseCommand` | Zero OS side effects; runs identically on any Windows machine or headless CI server in microseconds. |
+| **2. Pure Data Injection Seam** | `TelemetryEngine::IngestSample(tickMs, readings)`, `TodoStore` & `HostLookupStore` temp-file round-trips (`test_todo.cpp`, `test_host_lookup.cpp`) | Tests multi-NIC joins, disconnects, sleep spikes, counter resets, shared-CDN collision protection, LRU eviction, and UTF-8 TSV persistence deterministically without live traffic or touching user data! |
+| **3. Real 32-Bit DIB & Premultiplied ARGB Pixel Verification** | `WidgetRenderer::PaintToDc` & `RenderArgbSurface` (`test_renderer.cpp`), `FlyoutMenu::PaintToDc` (`test_flyout.cpp`) | Allocates an in-memory 32-bit `CreateDIBSection`, runs the real GDI/ARGB renderer, and reads raw BGRA pixels to assert exact `alpha = 1` Docked hit-test corners, single-row `SpeedVisibility` centering, Floating borders, and non-background text ink across Flyout & Sidebar Window modes! |
+| **4. PID-Scoped Isolated OS Resources** | `ConfigManager(L"Software\\NetSpeedTaskbar_UnitTest_" + pid)` + `TempRegistryTreeGuard` (`test_config.cpp`), `AppController(L"Local\\NetSpeedTaskbar_UnitTest_" + pid)` (`test_app.cpp`), `TempFileGuard` (`test_host_lookup.cpp`) | Tests real Windows Registry, filesystem, and named-mutex APIs without ever touching the user's real settings or conflicting with a running `NetSpeedTaskbar.exe`! |
 
 **Inspecting Raw DIB Pixels (`tests/test_renderer.cpp`):**
 ```cpp
@@ -101,7 +101,7 @@ Notice two classic Win32 bitmap gotchas handled here:
 | **Resource Defines** | `rc /DNDEBUG ...` | `windres -D NDEBUG ...` *(space after `-D`!)* |
 | **Defender Heuristics** | Cleanest for local unsigned builds | Unsigned `-mwindows` + static MinGW runtime may require a local `build\` exclusion in Windows Security |
 
-### 4. SemVer `package.json`, Versioned `build/vX.Y.Z/` Automation & `run_latest.bat` (`v1.2.1`)
+### 4. SemVer `package.json`, Versioned `build/vX.Y.Z/` Automation & `run_latest.bat` (`v1.6.0`)
 
 `package.json` serves as the single source of truth for app metadata and SemVer version (`MAJOR.MINOR.PATCH`). Running `scripts/build_release.ps1`:
 1. Reads (and optionally bumps via `-Bump patch|minor|major`) `version` in `package.json`.
@@ -121,12 +121,12 @@ To launch the latest built version without updating paths or shortcuts after eac
 | :--- | :--- | :--- |
 | **Writing unit tests against production `HKCU\Software\NetSpeedTaskbar`** | Running tests overwrites or deletes the developer's real app settings! | Injects a PID-scoped test subkey + RAII `TempRegistryTreeGuard` calling `RegDeleteTreeW`. |
 | **Forgetting `/MANIFEST:NO` on MSVC with `.rc` manifest** | Linker fails with `CVTRES : fatal error CVT1100: duplicate resource type:MANIFEST`. | Both `CMakeLists.txt` and `scripts/build_msvc.bat` explicitly pass `/MANIFEST:NO`. |
-| **Testing `netspeed_core` only via manual GUI clicking** | Easy to miss subtle DPI, rounding, or multi-monitor bugs. | 279 automated assertions run in `< 0.5 s` via `scripts\build_release.ps1 -RunTests` or `ctest`. |
+| **Testing `netspeed_core` only via manual GUI clicking** | Easy to miss subtle DPI, rounding, or multi-monitor bugs. | 377 automated assertions across 10 suites run in `< 0.5 s` via `scripts\build_release.ps1 -RunTests` or `ctest`. |
 
 ---
 
 ## Hands-On Exercises
 
-1. **Run the Full Suite & Inspect Output**: Execute `powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -RunTests` and read the `[PASS]` lines for all 8 suites plus `build\v1.2.1\build-info.json`.
+1. **Run the Full Suite & Inspect Output**: Execute `powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -RunTests` and read the `[PASS]` lines for all 10 suites plus `build\v1.6.0\build-info.json`.
 2. **Bump a Version Automatically**: Try `powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Bump patch -RunTests` (or inspect `scripts/build_release.ps1`) and see how `package.json`, `resources/resource.h`, `CMakeLists.txt`, and `build/vX.Y.Z/` stay synchronized automatically—then launch with `.\run_latest.bat`.
 3. **Write Your First New Test**: Add a new test case to `tests/test_telemetry.cpp` verifying `TelemetryEngine::FormatSpeed(1.5 * 1024 * 1024 * 1024, SpeedUnit::BytesPerSec)` returns `L"1.5 GB/s"`, then rebuild and run `netspeed_tests.exe`!

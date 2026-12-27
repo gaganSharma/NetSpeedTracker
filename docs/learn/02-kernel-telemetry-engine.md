@@ -9,9 +9,10 @@
 - Learn why **per-LUID delta aggregation** prevents multi-gigabyte spikes when a secondary NIC connects, and how to design a **zero-allocation steady-state loop** with a testable pure seam.
 
 ## Files Covered
-- `include/netspeed/telemetry/TelemetryEngine.h`
-- `src/telemetry/TelemetryEngine.cpp`
-- `tests/test_telemetry.cpp`
+- `include/netspeed/telemetry/TelemetryEngine.h` & `src/telemetry/TelemetryEngine.cpp`
+- `include/netspeed/telemetry/NetworkActivityMonitor.h` & `src/telemetry/NetworkActivityMonitor.cpp` *(v1.5.0+)*
+- `include/netspeed/telemetry/HostLookupStore.h` & `src/telemetry/HostLookupStore.cpp` *(v1.6.0+)*
+- `tests/test_telemetry.cpp`, `tests/test_network_activity.cpp`, `tests/test_host_lookup.cpp`
 
 ---
 
@@ -185,6 +186,23 @@ double TelemetryEngine::ComputeClampedRate(uint64_t prevBytes,
 | **Subtract aggregate `totalInOctets`** | Connecting Wi-Fi while Ethernet is active creates a multi-GB/s false spike. | Match individual `AdapterReading` records by `InterfaceLuid.Value`. |
 | **Keep previous snapshot on `GetIfTable2` error** | Returning `0` octets on an error tick causes a huge spike on the next healthy tick. | Call `Reset()` on API error so the next healthy tick cleanly re-baselines. |
 | **Format `double` directly without `std::isfinite`** | `NaN` or `Inf` renders `"nan B/s"` in the taskbar! | Guard `!std::isfinite(bytesPerSec) || bytesPerSec <= 0.0` at the top of `FormatSpeed`. |
+
+---
+
+## Upgrade Notes (`v1.5.0`–`v1.6.0`): On-Demand `NetworkActivityMonitor` & Custom `HostLookupStore`
+
+While `TelemetryEngine` gives exact system-wide throughput at 1 Hz, **Window Mode's Network tab** also shows *which apps and websites* hold active sockets—strictly under standard-user (`asInvoker`) permissions and polled **only while that tab is visible**:
+
+1. **Socket & Process Attribution (`NetworkActivityMonitor`)**:
+   - Calls `GetExtendedTcpTable(..., TCP_TABLE_OWNER_PID_ALL)` and `GetExtendedUdpTable(..., UDP_TABLE_OWNER_PID_ALL)` for IPv4 & IPv6 into a reusable `tableScratch_` byte buffer.
+   - Maps each owning PID to its `.exe` filename via `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `QueryFullProcessImageNameW` (cached per PID), and checks `EnumWindows` for visible top-level windows so processes classify cleanly into `Browser` (`Web`), `App`, or `Background` (`BG`).
+   - Infers `Outbound` vs. `Inbound` direction via `InferDirection(localPort, remotePort, tcpState)` and aggregates into both per-connection (`Conns`) and per-app (`By App`) views.
+2. **4-Tier Custom IP-to-Website Lookup Table (`HostLookupStore`)**:
+   - Modern browsers frequently enable **DNS-over-HTTPS (DoH)** (bypassing the OS DNS cache) and reuse shared anycast CDN IPs. `HostLookupStore` persists up to `500` LRU-pruned entries (30-day TTL, throttled 10 s saves) in `%LOCALAPPDATA%\NetSpeedTaskbar\host_lookup.tsv` and resolves each IP through a strict priority hierarchy:
+     1. **Exact Local DNS (`HostSource::LocalDns`)**: Dynamically loads `dnsapi.dll` (`DnsGetCacheDataTable` + `DnsQuery_W` with `DNS_QUERY_NO_WIRE_QUERY`) to read OS-cached A/AAAA records without sending wire packets.
+     2. **Foreground Browser-Tab Correlation (`HostSource::BrowserTab`)**: Reads `GetForegroundWindow()`'s title and owning browser `.exe` name, strips browser/profile suffixes (`- Personal - Microsoft Edge`, `- Google Chrome`, `— Mozilla Firefox`, etc.), and learns newly opened public TCP sockets matching that browser `.exe` name (matching by `.exe` rather than PID handles Chromium's separate Network Service child process!). If an IP accumulates `>= 3` distinct learned sites (`kSharedCdnTabLimit`), it is flagged `isSharedCdn = true` so shared anycast CDNs never mislabel unrelated domains.
+     3. **Cleaned PTR Hostname & CIDR Provider (`HostSource::ReverseDns`)**: A single low-priority background worker thread resolves unknown IPs with `getnameinfo` (`ws2_32`), and `CleanReverseDnsHostname` + `InferProviderFromIp` map infrastructure hostnames / CIDRs to clean labels (`github.com`, `Google (1e100.net)`, `Cloudflare CDN`, `AWS CloudFront`, `Microsoft / Azure`, etc.).
+     4. **Raw IP Fallback**: Displays the IP unchanged if no higher signal exists.
 
 ---
 

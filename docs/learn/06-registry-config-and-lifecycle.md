@@ -60,7 +60,7 @@ static_cast<DWORD>(static_cast<int32_t>(clean.floatingPosX))
 // Reading:
 config.floatingPosX = static_cast<int>(static_cast<int32_t>(val));
 ```
-Going through fixed-width `int32_t` explicitly preserves two's-complement bit patterns across write and read, so negative coordinates and `kUnsetWindowCoord` round-trip identically! `ConfigManager` also persists `DashboardMode` (`Flyout` / `AppWindow`) and clamps `AppWindowWidth` (`[340, 2400]`) and `AppWindowHeight` (`[360, 1600]`) in `Sanitize()`.
+Going through fixed-width `int32_t` explicitly preserves two's-complement bit patterns across write and read, so negative coordinates and `kUnsetWindowCoord` round-trip identically! `ConfigManager` also persists `SpeedVisibility` (`0` = Both, `1` = DownloadOnly, `2` = UploadOnly), `LastActiveTab` (`0` = Network, `1` = To-Do, `2` = Settings), `DashboardMode` (`Flyout` / `AppWindow`), and clamps `AppWindowWidth` (`[520, 2400]`, default `700`) and `AppWindowHeight` (`[440, 1600]`, default `540`) in `Sanitize()`.
 
 **Why no `CurrentVersion\Run` code?**
 By design, `ConfigManager` strictly reads/writes only `HKCU\Software\NetSpeedTaskbar` and never modifies Windows' `Run` keys; users opt into boot launch via `shell:startup` or Task Scheduler.
@@ -213,12 +213,13 @@ bool AppController::RecreateWidgetWindowForMode() {
 ```
 Notice how `recreatingWidget_` prevents `DestroyWindow` from triggering either app exit or explorer-crash recovery, and how `ApplyDisplayMode` attaches the brand-new hidden `HWND` *before* its very first `UpdateLayeredWindow` call!
 
-### 6. Pure Command Reducer & Diff-Checked Saves (`ReduceCommand` & `SaveConfigIfDirty`)
+### 6. Pure Command Reducer, On-Demand Activity Polling & Diff-Checked Saves (`ReduceCommand` & `SaveConfigIfDirty`)
 
 By moving menu state transitions into `static CommandOutcome ReduceCommand(UINT commandId, model::UserConfiguration& config) noexcept`:
-- Clicking `Docked` while already `Docked` (or `App Window` while already in `AppWindow` mode) returns `configChanged = false` (zero wasted Registry writes or repaints).
+- Clicking `Docked` while already `Docked` (or `App Window` / `Download Only` while already active) returns `configChanged = false` (zero wasted Registry writes or repaints).
 - `SaveConfigIfDirty()` compares `config_` against `lastSavedConfig_` via `ConfigManager::Equals()` so exiting or releasing a zero-movement drag skips touching the Registry altogether.
-- `tests/test_app.cpp` verifies every transition (`IDM_MODE_*`, `IDM_UNIT_*`, `IDM_DASHBOARD_FLYOUT`, `IDM_DASHBOARD_APPWINDOW`, `IDM_EXIT`) without opening a single popup menu!
+- `tests/test_app.cpp` verifies every transition (`IDM_MODE_*`, `IDM_UNIT_*`, `IDM_DASHBOARD_FLYOUT`, `IDM_DASHBOARD_APPWINDOW`, `IDM_VIS_BOTH`, `IDM_VIS_DOWNLOAD`, `IDM_VIS_UPLOAD`, `IDM_EXIT`) without opening a single popup menu!
+- **On-Demand Activity Polling (`v1.5.0`–`v1.6.0`)**: Inside `OnTelemetryTick()`, `AppController` calls `networkMonitor_.Poll()` **strictly when** `flyoutMenu_.IsVisible() && config_.dashboardMode == DashboardMode::AppWindow && config_.lastActiveTab == DashboardTab::Network` (plus an immediate poll when opening or switching to that tab), ensuring zero socket-table enumeration overhead during normal taskbar operation. `OnFlyoutAction` routes `FlyoutAction::ClearHostCache` to `networkMonitor_.ClearLookupCache()`, and clean shutdown calls `networkMonitor_.Shutdown()` to flush `host_lookup.tsv` and join the reverse-DNS worker thread.
 
 ---
 
