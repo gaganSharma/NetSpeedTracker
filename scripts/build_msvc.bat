@@ -31,7 +31,6 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     src\telemetry\HostLookupStore.cpp ^
     src\telemetry\NetworkActivityMonitor.cpp ^
     src\telemetry\TelemetryEngine.cpp ^
-    src\todo\TodoStore.cpp ^
     src\ui\FlyoutMenu.cpp ^
     src\ui\WidgetRenderer.cpp ^
     "%OUT_DIR%\NetSpeedTaskbar.res" ^
@@ -57,7 +56,6 @@ cl /nologo /std:c++17 /O2 /MT /EHsc /W4 ^
     src\telemetry\HostLookupStore.cpp ^
     src\telemetry\NetworkActivityMonitor.cpp ^
     src\telemetry\TelemetryEngine.cpp ^
-    src\todo\TodoStore.cpp ^
     src\ui\FlyoutMenu.cpp ^
     src\ui\WidgetRenderer.cpp ^
     "%OUT_DIR%\netspeed-ctl.res" ^

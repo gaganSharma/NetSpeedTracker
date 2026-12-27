@@ -36,7 +36,6 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
 
     config_                     = configManager_.Load();
     lastSavedConfig_            = config_;
-    todoStore_.Load();
     displayContext_.systemTheme = ui::WidgetRenderer::DetectSystemTheme();
     taskbarCreatedMsg_          = taskbar::TaskbarDocker::RegisterTaskbarCreatedMessage();
 
@@ -58,8 +57,7 @@ int AppController::Run(HINSTANCE instance, int showCmd) {
 
     flyoutMenu_.Initialize(
         instance_,
-        [this](ui::FlyoutAction action, uint64_t itemId) { OnFlyoutAction(action, itemId); },
-        [this](const std::wstring& taskText) { OnTodoAdded(taskText); },
+        [this](ui::FlyoutAction action) { OnFlyoutAction(action); },
         [this](int x, int y, int w, int h) { OnAppWindowBoundsChanged(x, y, w, h); },
         config_.dashboardMode);
 
@@ -453,7 +451,6 @@ ui::FlyoutViewModel AppController::BuildFlyoutViewModel() const noexcept {
     ui::FlyoutViewModel vm{};
     vm.stats           = &sessionStats_;
     vm.activity        = &networkMonitor_.LatestSnapshot();
-    vm.todos           = &todoStore_.Items();
     vm.activeTab       = config_.lastActiveTab;
     vm.dashboardMode   = config_.dashboardMode;
     vm.displayMode     = ResolveEffectiveMode(windowState_);
@@ -514,7 +511,7 @@ void AppController::ToggleFlyout() {
     OpenDashboard();
 }
 
-void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
+void AppController::OnFlyoutAction(ui::FlyoutAction action) {
     switch (action) {
         case ui::FlyoutAction::SelectTabNetwork:
             if (config_.lastActiveTab != model::DashboardTab::Network) {
@@ -523,13 +520,6 @@ void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
                 if (config_.dashboardMode == model::DashboardMode::AppWindow) {
                     networkMonitor_.Poll();
                 }
-                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
-            }
-            break;
-        case ui::FlyoutAction::SelectTabTodo:
-            if (config_.lastActiveTab != model::DashboardTab::Todo) {
-                config_.lastActiveTab = model::DashboardTab::Todo;
-                SaveConfigIfDirty();
                 flyoutMenu_.UpdateState(BuildFlyoutViewModel());
             }
             break;
@@ -583,36 +573,13 @@ void AppController::OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId) {
             networkMonitor_.ClearLookupCache();
             flyoutMenu_.UpdateState(BuildFlyoutViewModel());
             break;
-        case ui::FlyoutAction::TodoToggleItem:
-            if (todoStore_.ToggleTask(itemId)) {
-                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
-            }
-            break;
-        case ui::FlyoutAction::TodoDeleteItem:
-            if (todoStore_.DeleteTask(itemId)) {
-                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
-            }
-            break;
-        case ui::FlyoutAction::TodoClearCompleted:
-            if (todoStore_.ClearCompleted() > 0) {
-                flyoutMenu_.UpdateState(BuildFlyoutViewModel());
-            }
-            break;
         case ui::FlyoutAction::Exit:
             flyoutMenu_.Hide();
             RequestGracefulExit();
             break;
-        case ui::FlyoutAction::TodoStartAdd:
-        case ui::FlyoutAction::TodoAcceptInput:
         case ui::FlyoutAction::None:
         default:
             break;
-    }
-}
-
-void AppController::OnTodoAdded(const std::wstring& taskText) {
-    if (todoStore_.AddTask(taskText) != 0) {
-        flyoutMenu_.UpdateState(BuildFlyoutViewModel());
     }
 }
 

@@ -7,7 +7,6 @@
 #include "netspeed/taskbar/TaskbarDocker.h"
 #include "netspeed/telemetry/NetworkActivityMonitor.h"
 #include "netspeed/telemetry/TelemetryEngine.h"
-#include "netspeed/todo/TodoStore.h"
 #include "netspeed/ui/FlyoutMenu.h"
 #include "netspeed/ui/WidgetRenderer.h"
 
@@ -35,7 +34,7 @@ struct CommandOutcome {
 
 // Top-level application coordinator: enforces single-instance mutex, configures DPI awareness,
 // owns the hidden top-level sentinel window (for TaskbarCreated / power / session broadcasts),
-// visible widget window, and tabbed in-app FlyoutMenu (Network + To-Do).
+// visible widget window, and in-app FlyoutMenu (Network + Settings).
 class AppController {
 public:
     explicit AppController(std::wstring          mutexName     = constants::kMutexName,
@@ -79,8 +78,7 @@ private:
     ui::AppWindowBounds BuildAppWindowBounds() const noexcept;
     void                OpenDashboard();
     void                ToggleFlyout();
-    void                OnFlyoutAction(ui::FlyoutAction action, uint64_t itemId);
-    void                OnTodoAdded(const std::wstring& taskText);
+    void                OnFlyoutAction(ui::FlyoutAction action);
     void                OnAppWindowBoundsChanged(int x, int y, int width, int height);
 
     void OnTimerTick();
@@ -125,7 +123,6 @@ private:
     telemetry::TelemetryEngine        telemetryEngine_{};
     telemetry::NetworkActivityMonitor networkMonitor_{};
     cli::DashboardStats        sessionStats_{60};
-    todo::TodoStore            todoStore_{};
     taskbar::TaskbarDocker     taskbarDocker_{};
     ui::WidgetRenderer         renderer_{};
     ui::FlyoutMenu             flyoutMenu_{};

@@ -62,7 +62,6 @@ model::UserConfiguration ConfigManager::Sanitize(const model::UserConfiguration&
     }
 
     if (clean.lastActiveTab != model::DashboardTab::Network &&
-        clean.lastActiveTab != model::DashboardTab::Todo &&
         clean.lastActiveTab != model::DashboardTab::Settings) {
         clean.lastActiveTab = model::DashboardTab::Network;
     }
@@ -130,9 +129,8 @@ model::UserConfiguration ConfigManager::Load() const {
         }
     }
     if (ReadDwordValue(guard.key, constants::kRegValLastActiveTab, val)) {
-        if (val == static_cast<DWORD>(model::DashboardTab::Todo)) {
-            config.lastActiveTab = model::DashboardTab::Todo;
-        } else if (val == static_cast<DWORD>(model::DashboardTab::Settings)) {
+        // Support both current Settings=1 and legacy v1.6.0 Settings=2 values cleanly.
+        if (val == static_cast<DWORD>(model::DashboardTab::Settings) || val == 2U) {
             config.lastActiveTab = model::DashboardTab::Settings;
         } else {
             config.lastActiveTab = model::DashboardTab::Network;

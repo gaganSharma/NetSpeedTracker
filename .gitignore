@@ -28,3 +28,6 @@ CMakeUserPresets.json
 .vscode/ipch/
 .idea/
 compile_commands.json
+
+# Website
+website/

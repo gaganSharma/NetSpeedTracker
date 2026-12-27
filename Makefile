@@ -30,7 +30,6 @@ CORE_SRCS := \
 	src/telemetry/HostLookupStore.cpp \
 	src/telemetry/NetworkActivityMonitor.cpp \
 	src/telemetry/TelemetryEngine.cpp \
-	src/todo/TodoStore.cpp \
 	src/ui/FlyoutMenu.cpp \
 	src/ui/WidgetRenderer.cpp
 
@@ -41,7 +40,7 @@ CLI_CORE_SRCS := \
 
 APP_SRCS  := src/main.cpp
 CLI_SRCS  := src/cli/main_cli.cpp
-TEST_SRCS := tests/test_main.cpp tests/test_telemetry.cpp tests/test_host_lookup.cpp tests/test_network_activity.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_flyout.cpp tests/test_todo.cpp tests/test_config.cpp tests/test_app.cpp
+TEST_SRCS := tests/test_main.cpp tests/test_telemetry.cpp tests/test_host_lookup.cpp tests/test_network_activity.cpp tests/test_cli.cpp tests/test_taskbar.cpp tests/test_renderer.cpp tests/test_flyout.cpp tests/test_config.cpp tests/test_app.cpp
 
 CORE_OBJS     := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CORE_SRCS))
 CLI_CORE_OBJS := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(CLI_CORE_SRCS))

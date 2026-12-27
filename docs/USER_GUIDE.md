@@ -11,7 +11,7 @@ Complete end-user documentation for running, configuring, and troubleshooting **
 - **Operating System**: Windows 10 (1703+) or Windows 11 (x64)
 - **Runtime Dependencies**: None (no .NET, Electron, WebView2, or VC++ Redistributable required)
 - **Privileges**: Standard user (`asInvoker` UAC — never requires Administrator rights)
-- **Disk Footprint**: Portable `.exe` only; settings are stored under `HKCU\Software\NetSpeedTaskbar`, with optional To-Do tasks (`todos.tsv`) and IP lookup cache (`host_lookup.tsv`) under `%LOCALAPPDATA%\NetSpeedTaskbar\` (nothing written next to the executable)
+- **Disk Footprint**: Portable `.exe` only; settings are stored under `HKCU\Software\NetSpeedTaskbar`, with the optional IP lookup cache (`host_lookup.tsv`) under `%LOCALAPPDATA%\NetSpeedTaskbar\` (nothing written next to the executable)
 
 ---
 
@@ -24,7 +24,7 @@ Run the latest version automatically via `run_latest.bat` (which reads `version`
 .\run_latest.bat
 
 # Or launch a specific versioned binary directly
-Start-Process .\build\v1.6.0\NetSpeedTaskbar.exe
+Start-Process .\build\v2.0.0\NetSpeedTaskbar.exe
 ```
 
 - **Single-Instance Guard**: `NetSpeedTaskbar` acquires a named mutex (`Local\NetSpeedTaskbar_SingleInstance`). Launching a second copy exits immediately without opening a duplicate widget.
@@ -59,11 +59,9 @@ Use the **`↗ Window`** / **`↙ Flyout`** button (top-right in Flyout mode; bo
 ---
 
 ### Mode A: Minimalist Widget Flyout *(Default)*
-Designed for fast, clutter-free glances from the taskbar (`304×336` borderless rounded popup anchored cleanly above or below the widget; auto-dismisses when clicking outside or pressing `Esc`):
+Designed for fast, clutter-free glances from the taskbar (`304×312` borderless rounded popup anchored cleanly above or below the widget; auto-dismisses when clicking outside or pressing `Esc`):
 - **Header**: Title (`NetSpeedTaskbar`), live session uptime, and **`↗ Window`** switch button.
-- **Top Tab Bar (`Network` | `To-Do`)**: Remembers your last active tab (switching from Window **Settings** back to Flyout automatically returns to **Network**).
-  - **Network Tab**: Side-by-side **Download (`↓`)** and **Upload (`↑`)** live cards (current speed, session peak, cumulative total) plus a full-height live **60-second sparkline graph**.
-  - **To-Do Tab**: Clean scrollable checkbox list — click any task row or checkbox to toggle completion, or scroll with the mouse wheel. (To add/delete tasks or adjust settings, switch to **App Window** mode or use the right-click menu.)
+- **Live Network View**: Side-by-side **Download (`↓`)** and **Upload (`↑`)** live cards (current speed, session peak, cumulative total) plus a full-height live **60-second sparkline graph**.
 
 ---
 
@@ -71,8 +69,7 @@ Designed for fast, clutter-free glances from the taskbar (`304×336` borderless 
 Full resizable native Windows desktop window (`WS_OVERLAPPEDWINDOW`, `700×540` default / `520×440` min) with the NetSpeedTaskbar app icon, Minimize / Maximize / Close title bar, Windows taskbar & Alt+Tab entry, saved multi-monitor bounds, and **no click-outside auto-dismiss** so you can keep it open beside other apps. Closing the window (`×`) hides it while keeping the taskbar widget running.
 
 - **Left Navigation Sidebar (`176 px` @ 96 DPI)**:
-  - **Workspace Tabs**: **`Network`** and **`To-Do (N)`** at the top.
-  - **Contextual Expandable Options**: When **To-Do** is active, an expandable **`▾ To-Do Options`** section reveals **`+ Add Task`** (focuses the direct input box) and **`Clear Done`**.
+  - **Workspace Tab**: **`Network`** at the top.
   - **Bottom-Pinned Utility Group**: **`Settings`**, **`↙ Flyout`**, and **`Exit`** stay anchored neatly at the bottom of the sidebar.
 
 #### Window Tab 1: **Network**
@@ -82,12 +79,7 @@ Full resizable native Windows desktop window (`WS_OVERLAPPEDWINDOW`, `700×540` 
   - **Category Filters**: **`All`**, **`Web`** (Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Arc, etc.), and **`BG`** (headless background agents and OS services like `OneDrive`, `svchost`, updaters).
   - **Custom IP-to-Website Lookup (`HostLookupStore`)**: Resolves remote IPs to human-readable website/domain names using a 4-tier priority chain — **(1)** exact Windows local DNS cache (`dnsapi.dll`), **(2)** learned foreground browser-tab site names (automatically correlating newly opened sockets to the active browser tab, with shared-CDN collision protection), **(3)** cleaned reverse-DNS / CDN provider labels (`github.com`, `Google (1e100.net)`, `Cloudflare CDN`, `AWS CloudFront`, `Microsoft / Azure`, etc.), and **(4)** raw IP fallback — persisted locally in `%LOCALAPPDATA%\NetSpeedTaskbar\host_lookup.tsv`.
 
-#### Window Tab 2: **To-Do**
-- **Always-Visible Direct Input Box**: Type a task directly into the single-line input box at the top (horizontally scrollable up to 1,024 characters) and press **`Enter`** or click the green **`✔`** button to insert the new task at the **top** of the list (focus remains in the input box for rapid multi-task entry).
-- **Interactive Checkbox List**: Click any checkbox or task row to toggle completion (checked tasks display a checkmark and strikethrough style); hover a row to reveal the **`×`** delete button; scroll long lists with the mouse wheel; use **Clear Done** in the sidebar to remove completed items.
-- **Automatic Persistence**: Tasks are saved automatically in `%LOCALAPPDATA%\NetSpeedTaskbar\todos.tsv`.
-
-#### Window Tab 3: **Settings**
+#### Window Tab 2: **Settings**
 Centralized preference cards for customizing both the taskbar widget and telemetry cache:
 - **Widget Placement**: **`Docked`** (inside `Shell_TrayWnd`) | **`Floating`** (draggable topmost pill).
 - **Speed Units**: **`Bytes/s`** (`KB/s`, `MB/s`) | **`Bits/s`** (`Kbps`, `Mbps`).
@@ -128,7 +120,7 @@ All preferences are stored as `REG_DWORD` values under **`HKCU\Software\NetSpeed
 | `FloatingPosX` | `REG_DWORD` | Signed 32-bit screen X | `100` | Last saved Floating X coordinate (supports negative multi-monitor coordinates). |
 | `FloatingPosY` | `REG_DWORD` | Signed 32-bit screen Y | `100` | Last saved Floating Y coordinate (supports negative multi-monitor coordinates). |
 | `RefreshIntervalMs` | `REG_DWORD` | `250` – `5000` (clamped) | `1000` | Telemetry polling interval in milliseconds. |
-| `LastActiveTab` | `REG_DWORD` | `0` = Network, `1` = To-Do, `2` = Settings | `0` | Default tab opened on next dashboard open (falls back to Network in Flyout mode if set to Settings). |
+| `LastActiveTab` | `REG_DWORD` | `0` = Network, `1` = Settings | `0` | Default tab opened in App Window mode (Flyout always opens directly to Network). |
 | `DashboardMode` | `REG_DWORD` | `0` = Widget Flyout, `1` = App Window | `0` | Preferred dashboard window presentation style. |
 | `AppWindowX` | `REG_DWORD` | Signed 32-bit screen X (`INT32_MIN` = centered) | Unset | Last saved Application Window X coordinate (clamped to work area). |
 | `AppWindowY` | `REG_DWORD` | Signed 32-bit screen Y (`INT32_MIN` = centered) | Unset | Last saved Application Window Y coordinate (clamped to work area). |
@@ -143,7 +135,7 @@ If you want `NetSpeedTaskbar.exe` to start automatically when you sign in, use e
 
 1. **Startup Folder (`shell:startup`)** *(simplest)*:
    - Press `Win + R`, type `shell:startup`, and press **Enter**.
-   - Create a shortcut to `run_latest.bat` (automatically tracks future version bumps in `package.json`) or directly to `build\v1.6.0\NetSpeedTaskbar.exe`.
+   - Create a shortcut to `run_latest.bat` (automatically tracks future version bumps in `package.json`) or directly to `build\v2.0.0\NetSpeedTaskbar.exe`.
 
 2. **Task Scheduler** *(for delayed start or custom triggers)*:
    - Open **Task Scheduler** (`taskschd.msc`) → **Create Basic Task** → Trigger: **When I log on** → Action: **Start a program** → select `NetSpeedTaskbar.exe`.
@@ -157,7 +149,7 @@ If you want `NetSpeedTaskbar.exe` to start automatically when you sign in, use e
 ### Clean Uninstall / Reset
 1. Right-click the widget and click **Exit** (or run `Stop-Process -Name NetSpeedTaskbar`).
 2. Delete `NetSpeedTaskbar.exe` (and `netspeed-ctl.exe` if present).
-3. Optionally remove saved settings, To-Do items (`todos.tsv`), and IP lookup cache (`host_lookup.tsv`):
+3. Optionally remove saved settings and IP lookup cache (`host_lookup.tsv`):
    ```powershell
    Remove-Item -Path "HKCU:\Software\NetSpeedTaskbar" -Recurse -ErrorAction SilentlyContinue
    Remove-Item -Path "$env:LOCALAPPDATA\NetSpeedTaskbar" -Recurse -ErrorAction SilentlyContinue
@@ -181,11 +173,11 @@ Unsigned MinGW/TDM-GCC `-mwindows` binaries statically linked with `-static-libg
 - **Recommended**: Build with **MSVC** (`scripts\build_msvc.bat` or `cmake --preset msvc-release`), or add your local `build\` directory to **Windows Security → Virus & threat protection → Exclusions** during development.
 - Verify embedded metadata anytime via:
   ```powershell
-  (Get-Item .\build\v1.6.0\NetSpeedTaskbar.exe).VersionInfo | Format-List *
+  (Get-Item .\build\v2.0.0\NetSpeedTaskbar.exe).VersionInfo | Format-List *
   ```
 
 ### The widget did not launch when I double-clicked it
 Another instance of `NetSpeedTaskbar.exe` is likely already running (enforced by the single-instance mutex). Verify with:
 ```powershell
-.\build\v1.6.0\netspeed-ctl.exe status
+.\build\v2.0.0\netspeed-ctl.exe status
 ```
