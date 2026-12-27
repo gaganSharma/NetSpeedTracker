@@ -111,7 +111,7 @@ void TestSanitizeAndEquals() {
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsIntervalDiff");
     b = a;
 
-    b.lastActiveTab = netspeed::model::DashboardTab::Todo;
+    b.lastActiveTab = netspeed::model::DashboardTab::Settings;
     ExpectTrue(!ConfigManager::Equals(a, b), "Equals_DetectsLastActiveTabDiff");
     b = a;
 

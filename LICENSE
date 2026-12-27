@@ -1,0 +1,66 @@
+MIT + No-AI Training License (MIT-No-AI-1.0)
+
+Copyright (c) 2026 Gagan Sharma
+
+1. GRANT OF PERMISSION
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction for human and conventional software use,
+including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following
+conditions:
+
+(a) NOTICE RETENTION: The above copyright notice, this permission notice, the
+    AI Training Prohibition in Section 2, and the disclaimer in Section 3
+    shall be included in all copies, forks, or substantial portions of the
+    Software.
+
+(b) COMPLIANCE WITH AI TRAINING PROHIBITION: All rights granted under this
+    License are strictly conditioned upon full compliance with Section 2
+    below. Any breach of Section 2 automatically terminates the rights
+    granted to the breaching party under this License.
+
+2. AI AND MACHINE LEARNING TRAINING PROHIBITION ("NO-AI CLAUSE")
+
+Notwithstanding any other provision of this License, NO RIGHT OR PERMISSION is
+granted to use the Software—including its source code, object code, compiled
+binaries, comments, documentation, website content, configuration schemas,
+test suites, visual assets, or any derivative works thereof, in whole or in
+part—for any of the following purposes without the prior, explicit, written
+authorization of the copyright holder:
+
+(a) MODEL TRAINING & FINE-TUNING: Ingesting, copying, processing, tokenizing,
+    or using the Software as training data, pre-training data, fine-tuning
+    data, reinforcement learning data (including RLHF/RLAIF), distillation
+    data, alignment data, validation data, or evaluation benchmarks for any
+    artificial intelligence (AI), machine learning (ML), deep learning, neural
+    network, code-generation, or large language model (LLM) system—whether for
+    commercial, academic, research, internal, or non-commercial purposes.
+
+(b) DATASET CREATION & TEXT/DATA MINING (TDM): Scraping, crawling, indexing,
+    aggregating, compiling, or distributing the Software (or excerpts thereof)
+    into any dataset, corpus, vector database, or knowledge base intended for
+    training, fine-tuning, or improving AI/ML models. Pursuant to Article 4(3)
+    of Directive (EU) 2019/790 (the Digital Single Market Directive) and
+    equivalent opt-out regimes worldwide, the copyright holder expressly
+    reserves all rights against text and data mining (TDM) for AI/ML training.
+
+(c) CLARIFICATION OF PERMITTED HUMAN & SOFTWARE USE: For avoidance of doubt,
+    this restriction does NOT limit normal human software engineering or
+    open-source usage. Humans may freely read, study, learn from, compile,
+    run, inspect, debug, modify, fork, redistribute, and commercially or
+    non-commercially deploy the Software as traditional software, provided
+    such activities do not feed the Software into AI/ML model training or
+    training-dataset pipelines.
+
+3. DISCLAIMER OF WARRANTY AND LIMITATION OF LIABILITY
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

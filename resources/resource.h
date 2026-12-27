@@ -1,15 +1,15 @@
 #pragma once
 
 // Application version
-#define VER_MAJOR 1
-#define VER_MINOR 5
+#define VER_MAJOR 2
+#define VER_MINOR 0
 #define VER_PATCH 0
 #define VER_BUILD 0
 
 #define VER_FILEVERSION        VER_MAJOR,VER_MINOR,VER_PATCH,VER_BUILD
 #define VER_PRODUCTVERSION     VER_MAJOR,VER_MINOR,VER_PATCH,VER_BUILD
-#define VER_FILEVERSION_STR    "1.5.0.0"
-#define VER_PRODUCTVERSION_STR "1.5.0.0"
+#define VER_FILEVERSION_STR    "2.0.0.0"
+#define VER_PRODUCTVERSION_STR "2.0.0.0"
 
 // Shared Windows VersionInfo metadata
 #define VER_COMPANYNAME_STR    "Gagan Sharma"

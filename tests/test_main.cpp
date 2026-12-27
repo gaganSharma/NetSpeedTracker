@@ -1,24 +1,24 @@
 #include <iostream>
 
 int RunTelemetryTests();
+int RunHostLookupTests();
 int RunNetworkActivityTests();
 int RunCliTests();
 int RunTaskbarTests();
 int RunRendererTests();
 int RunFlyoutTests();
-int RunTodoTests();
 int RunConfigTests();
 int RunAppTests();
 
 int main() {
     int failures = 0;
     failures += RunTelemetryTests();
+    failures += RunHostLookupTests();
     failures += RunNetworkActivityTests();
     failures += RunCliTests();
     failures += RunTaskbarTests();
     failures += RunRendererTests();
     failures += RunFlyoutTests();
-    failures += RunTodoTests();
     failures += RunConfigTests();
     failures += RunAppTests();
 

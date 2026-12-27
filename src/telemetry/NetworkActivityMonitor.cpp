@@ -9,7 +9,6 @@ namespace netspeed::telemetry {
 namespace {
 
 constexpr uint64_t kLocalDnsRefreshMs  = 5000;
-constexpr uint64_t kDnsEntryTtlMs      = 300000; // 5 minutes
 constexpr size_t   kMaxPendingRdns     = 32;
 constexpr size_t   kMaxTopHostsPerApp  = 3;
 
@@ -129,6 +128,7 @@ NetworkActivityMonitor::NetworkActivityMonitor() {
     if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
         wsaInitialized_ = true;
     }
+    hostStore_.Load();
 }
 
 NetworkActivityMonitor::~NetworkActivityMonitor() {
@@ -141,7 +141,7 @@ NetworkActivityMonitor::~NetworkActivityMonitor() {
 
 void NetworkActivityMonitor::Shutdown() noexcept {
     {
-        std::lock_guard<std::mutex> lock(dnsMutex_);
+        std::lock_guard<std::mutex> lock(rdnsMutex_);
         stopWorker_ = true;
     }
     rdnsCv_.notify_all();
@@ -149,6 +149,16 @@ void NetworkActivityMonitor::Shutdown() noexcept {
         rdnsWorker_.join();
     }
     workerStarted_ = false;
+    hostStore_.Save();
+}
+
+void NetworkActivityMonitor::ClearLookupCache() {
+    hostStore_.Clear();
+    lastDnsCacheRefreshMs_ = 0;
+}
+
+size_t NetworkActivityMonitor::LookupCacheSize() const noexcept {
+    return hostStore_.EntryCount();
 }
 
 void NetworkActivityMonitor::EnsureWorkerStarted() {
@@ -156,7 +166,7 @@ void NetworkActivityMonitor::EnsureWorkerStarted() {
         return;
     }
     {
-        std::lock_guard<std::mutex> lock(dnsMutex_);
+        std::lock_guard<std::mutex> lock(rdnsMutex_);
         stopWorker_ = false;
     }
     workerStarted_ = true;
@@ -170,7 +180,7 @@ void NetworkActivityMonitor::ReverseDnsWorkerLoop() {
     for (;;) {
         std::wstring ip;
         {
-            std::unique_lock<std::mutex> lock(dnsMutex_);
+            std::unique_lock<std::mutex> lock(rdnsMutex_);
             rdnsCv_.wait(lock, [this]() { return stopWorker_ || !pendingRdnsQueue_.empty(); });
             if (stopWorker_) {
                 return;
@@ -198,20 +208,15 @@ void NetworkActivityMonitor::ReverseDnsWorkerLoop() {
             FreeAddrInfoW(res);
         }
 
-        const uint64_t nowMs = GetTickCount64();
+        hostStore_.RecordReverseDns(ip, resolved, HostLookupStore::CurrentUnixSeconds());
         {
-            std::lock_guard<std::mutex> lock(dnsMutex_);
+            std::lock_guard<std::mutex> lock(rdnsMutex_);
             pendingRdnsSet_.erase(ip);
-            // Store resolved name (or empty marker with TTL so unreachable IPs aren't re-queried).
-            auto it = ipToHostCache_.find(ip);
-            if (it == ipToHostCache_.end() || it->second.host.empty() || !resolved.empty()) {
-                ipToHostCache_[ip] = DnsCacheEntry{resolved, nowMs + kDnsEntryTtlMs};
-            }
         }
     }
 }
 
-void NetworkActivityMonitor::RefreshLocalDnsCache(uint64_t nowMs) {
+void NetworkActivityMonitor::RefreshLocalDnsCache(uint64_t nowMs, uint64_t nowEpoch) {
     if (lastDnsCacheRefreshMs_ != 0 && (nowMs - lastDnsCacheRefreshMs_) < kLocalDnsRefreshMs) {
         return;
     }
@@ -256,9 +261,6 @@ void NetworkActivityMonitor::RefreshLocalDnsCache(uint64_t nowMs) {
         return;
     }
 
-    std::vector<std::pair<std::wstring, std::wstring>> discovered;
-    discovered.reserve(64);
-
     RawDnsCacheEntry* cur = head;
     while (cur != nullptr) {
         RawDnsCacheEntry* next = cur->pNext;
@@ -271,12 +273,12 @@ void NetworkActivityMonitor::RefreshLocalDnsCache(uint64_t nowMs) {
                     if (r->wType == kDnsTypeA) {
                         const std::wstring ip = FormatIpv4(r->data.ip4Addr);
                         if (!ip.empty() && !IsLocalOrUnspecifiedIp(ip)) {
-                            discovered.emplace_back(ip, domain);
+                            hostStore_.RecordLocalDns(ip, domain, nowEpoch);
                         }
                     } else if (r->wType == kDnsTypeAaaa) {
                         const std::wstring ip = FormatIpv6(r->data.ip6Addr);
                         if (!ip.empty() && !IsLocalOrUnspecifiedIp(ip)) {
-                            discovered.emplace_back(ip, domain);
+                            hostStore_.RecordLocalDns(ip, domain, nowEpoch);
                         }
                     }
                 }
@@ -290,19 +292,50 @@ void NetworkActivityMonitor::RefreshLocalDnsCache(uint64_t nowMs) {
         cur = next;
     }
 
-    if (!discovered.empty()) {
-        std::lock_guard<std::mutex> lock(dnsMutex_);
-        for (auto& kv : discovered) {
-            ipToHostCache_[kv.first] = DnsCacheEntry{std::move(kv.second), nowMs + kDnsEntryTtlMs};
-        }
-    }
-
     FreeLibrary(dnsApi);
 }
 
 void NetworkActivityMonitor::RefreshVisibleWindowPids() {
     visibleWindowPids_.clear();
     EnumWindows(&EnumVisibleWindowsProc, reinterpret_cast<LPARAM>(&visibleWindowPids_));
+}
+
+bool NetworkActivityMonitor::QueryForegroundBrowserTab(std::wstring& outBrowserExeLower,
+                                                       std::wstring& outSiteLabel) {
+    outBrowserExeLower.clear();
+    outSiteLabel.clear();
+
+    HWND fg = GetForegroundWindow();
+    if (fg == nullptr || !IsWindow(fg)) {
+        return false;
+    }
+
+    DWORD fgPid = 0;
+    GetWindowThreadProcessId(fg, &fgPid);
+    if (fgPid == 0) {
+        return false;
+    }
+
+    const std::wstring exeName = ResolveProcessName(static_cast<uint32_t>(fgPid));
+    if (ClassifyProcess(exeName, true) != model::ProcessCategory::Browser) {
+        return false;
+    }
+
+    wchar_t titleBuf[512]{};
+    const int len = GetWindowTextW(fg, titleBuf, static_cast<int>(std::size(titleBuf)));
+    if (len <= 0) {
+        return false;
+    }
+
+    const std::wstring siteLabel =
+        HostLookupStore::ExtractSiteLabelFromBrowserTitle(std::wstring(titleBuf, static_cast<size_t>(len)));
+    if (siteLabel.empty()) {
+        return false;
+    }
+
+    outBrowserExeLower = ToLowerCopy(exeName);
+    outSiteLabel       = siteLabel;
+    return true;
 }
 
 std::wstring NetworkActivityMonitor::ResolveProcessName(uint32_t pid) {
@@ -346,7 +379,7 @@ void NetworkActivityMonitor::EnqueueReverseDns(const std::wstring& ip) {
     }
     EnsureWorkerStarted();
     {
-        std::lock_guard<std::mutex> lock(dnsMutex_);
+        std::lock_guard<std::mutex> lock(rdnsMutex_);
         if (pendingRdnsSet_.count(ip) != 0 || pendingRdnsQueue_.size() >= kMaxPendingRdns) {
             return;
         }
@@ -356,30 +389,18 @@ void NetworkActivityMonitor::EnqueueReverseDns(const std::wstring& ip) {
     rdnsCv_.notify_one();
 }
 
-std::wstring NetworkActivityMonitor::ResolveRemoteHost(const std::wstring& ip, uint64_t nowMs) {
+std::wstring NetworkActivityMonitor::ResolveRemoteHost(const std::wstring& ip, uint64_t nowEpoch) {
     if (ip.empty()) {
         return {};
     }
-
-    bool needsLookup = false;
-    std::wstring cached;
-    {
-        std::lock_guard<std::mutex> lock(dnsMutex_);
-        auto it = ipToHostCache_.find(ip);
-        if (it != ipToHostCache_.end() && nowMs < it->second.expiresAtMs) {
-            cached = it->second.host;
-        } else {
-            needsLookup = true;
-        }
-    }
-
-    if (needsLookup) {
+    if (hostStore_.NeedsReverseDns(ip, nowEpoch)) {
         EnqueueReverseDns(ip);
     }
-    return cached.empty() ? ip : cached;
+    return hostStore_.Resolve(ip);
 }
 
-void NetworkActivityMonitor::CollectTcp4(std::vector<model::ConnectionEntry>& out, uint64_t nowMs) {
+void NetworkActivityMonitor::CollectTcp4(std::vector<model::ConnectionEntry>& out,
+                                         uint64_t                             nowEpoch) {
     DWORD size = 0;
     if (GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0) !=
             ERROR_INSUFFICIENT_BUFFER ||
@@ -417,14 +438,15 @@ void NetworkActivityMonitor::CollectTcp4(std::vector<model::ConnectionEntry>& ou
         entry.protocol    = model::NetworkProtocol::Tcp;
         entry.direction   = InferDirection(localPort, remotePort, row.dwState);
         entry.remoteIp    = remoteIp;
-        entry.remoteHost  = ResolveRemoteHost(remoteIp, nowMs);
+        entry.remoteHost  = ResolveRemoteHost(remoteIp, nowEpoch);
         entry.localPort   = localPort;
         entry.remotePort  = remotePort;
         out.push_back(std::move(entry));
     }
 }
 
-void NetworkActivityMonitor::CollectTcp6(std::vector<model::ConnectionEntry>& out, uint64_t nowMs) {
+void NetworkActivityMonitor::CollectTcp6(std::vector<model::ConnectionEntry>& out,
+                                         uint64_t                             nowEpoch) {
     DWORD size = 0;
     if (GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET6, TCP_TABLE_OWNER_PID_ALL, 0) !=
             ERROR_INSUFFICIENT_BUFFER ||
@@ -462,14 +484,15 @@ void NetworkActivityMonitor::CollectTcp6(std::vector<model::ConnectionEntry>& ou
         entry.protocol    = model::NetworkProtocol::Tcp;
         entry.direction   = InferDirection(localPort, remotePort, row.dwState);
         entry.remoteIp    = remoteIp;
-        entry.remoteHost  = ResolveRemoteHost(remoteIp, nowMs);
+        entry.remoteHost  = ResolveRemoteHost(remoteIp, nowEpoch);
         entry.localPort   = localPort;
         entry.remotePort  = remotePort;
         out.push_back(std::move(entry));
     }
 }
 
-void NetworkActivityMonitor::CollectUdp4(std::vector<model::ConnectionEntry>& out, uint64_t /*nowMs*/) {
+void NetworkActivityMonitor::CollectUdp4(std::vector<model::ConnectionEntry>& out,
+                                         uint64_t /*nowEpoch*/) {
     DWORD size = 0;
     if (GetExtendedUdpTable(nullptr, &size, FALSE, AF_INET, UDP_TABLE_OWNER_PID, 0) !=
             ERROR_INSUFFICIENT_BUFFER ||
@@ -525,17 +548,22 @@ void NetworkActivityMonitor::CollectUdp6(std::vector<model::ConnectionEntry>& /*
 }
 
 const model::NetworkActivitySnapshot& NetworkActivityMonitor::Poll() {
-    const uint64_t nowMs = GetTickCount64();
+    const uint64_t nowMs    = GetTickCount64();
+    const uint64_t nowEpoch = HostLookupStore::CurrentUnixSeconds();
 
     RefreshVisibleWindowPids();
-    RefreshLocalDnsCache(nowMs);
+    RefreshLocalDnsCache(nowMs, nowEpoch);
+
+    std::wstring fgBrowserLower;
+    std::wstring fgSiteLabel;
+    const bool   hasFgBrowser = QueryForegroundBrowserTab(fgBrowserLower, fgSiteLabel);
 
     std::vector<model::ConnectionEntry> conns;
     conns.reserve(64);
-    CollectTcp4(conns, nowMs);
-    CollectTcp6(conns, nowMs);
-    CollectUdp4(conns, nowMs);
-    CollectUdp6(conns, nowMs);
+    CollectTcp4(conns, nowEpoch);
+    CollectTcp6(conns, nowEpoch);
+    CollectUdp4(conns, nowEpoch);
+    CollectUdp6(conns, nowEpoch);
 
     std::unordered_set<std::wstring> nextKeys;
     nextKeys.reserve(conns.size());
@@ -544,8 +572,16 @@ const model::NetworkActivitySnapshot& NetworkActivityMonitor::Poll() {
         const std::wstring key = MakeConnKey(c);
         c.isNew                = hasBaseline && (prevConnKeys_.count(key) == 0);
         nextKeys.insert(key);
+
+        // Learn IP -> site label strictly on newly opened public TCP sockets of the active foreground browser
+        if (hasFgBrowser && c.isNew && c.protocol == model::NetworkProtocol::Tcp &&
+            ToLowerCopy(c.processName) == fgBrowserLower && !IsLocalOrUnspecifiedIp(c.remoteIp)) {
+            hostStore_.RecordBrowserTab(c.remoteIp, fgSiteLabel, nowEpoch);
+            c.remoteHost = hostStore_.Resolve(c.remoteIp);
+        }
     }
     prevConnKeys_ = std::move(nextKeys);
+    hostStore_.SaveIfDirty(nowMs);
 
     // Sort connections: newly active first, TCP before UDP, then process name
     std::sort(conns.begin(),

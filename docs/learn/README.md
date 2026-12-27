@@ -1,7 +1,7 @@
 # NetSpeedTaskbar — In-Depth Codebase Learning Guide
 
 Welcome to the guided code walkthrough of **NetSpeedTaskbar** and **`netspeed-ctl`**.
-This repository is a complete, production-grade **native C++17 + Win32 systems programming** project (~7,200 lines, zero third-party runtime dependencies, 279 automated assertions across 8 suites, `v1.2.1`). This guide explains **how every piece of code works**, **why each design pattern was chosen**, and **which real-world Windows pitfalls it avoids**.
+This repository is a complete, production-grade **native C++17 + Win32 systems programming** project (~10,600 lines, zero third-party runtime dependencies, 377 automated assertions across 10 suites, `v1.6.0`). This guide explains **how every piece of code works**, **why each design pattern was chosen**, and **which real-world Windows pitfalls it avoids**.
 
 ---
 
@@ -10,13 +10,13 @@ This repository is a complete, production-grade **native C++17 + Win32 systems p
 | # | Chapter | Primary Files | Key Concepts |
 | :-: | :--- | :--- | :--- |
 | 01 | [C++17 & Win32 Foundations](01-cpp17-and-win32-foundations.md) | `Platform.h`, `Constants.h`, `Types.h`, `main.cpp` | Header ordering, `UNICODE`, `wWinMain`, `inline constexpr`, ERD-to-struct modeling |
-| 02 | [Kernel Telemetry Engine](02-kernel-telemetry-engine.md) | `TelemetryEngine.{h,cpp}` | `GetIfTable2`, RAII `MibTableGuard`, NDIS filter exclusion, per-LUID ring, anomaly clamping |
+| 02 | [Kernel Telemetry Engine & Live Activity Monitor](02-kernel-telemetry-engine.md) | `TelemetryEngine.{h,cpp}`, `NetworkActivityMonitor.{h,cpp}`, `HostLookupStore.{h,cpp}` | `GetIfTable2`, RAII `MibTableGuard`, NDIS filter exclusion, per-LUID ring, `GetExtendedTcpTable`/`UdpTable`, `dnsapi.dll` local DNS cache, foreground browser-tab `HostLookupStore` |
 | 03 | [Taskbar Docking & HiDPI Geometry](03-taskbar-docking-and-dpi.md) | `TaskbarDocker.{h,cpp}` | `Shell_TrayWnd`, MSDN `SetParent` order, `WS_EX_LAYERED` reset, `GetProcAddress`, DPI scaling, multi-monitor clamping |
-| 04 | [GDI Double-Buffered Rendering & DWM](04-gdi-rendering-and-dwm.md) | `WidgetRenderer.{h,cpp}` | 32-bit premultiplied ARGB `UpdateLayeredWindow` (`alpha = 1`), cached DIBs/back-buffers, GDI handle ownership, DWM rounded corners |
-| 05 | [In-App Flyout & App Window Dashboard UI](05-in-app-flyout-dashboard.md) | `FlyoutMenu.{h,cpp}`, `TodoStore.{h,cpp}`, `AppController.cpp` | Dual-mode Flyout ↔ resizable App Window host, tabbed Network + To-Do UI, subclassed `EDIT`, `Polyline` graphs, `TrackMouseEvent`, `HitTest`, `DragDetect`, debounce & re-anchoring |
-| 06 | [Registry Persistence & App Lifecycle](06-registry-config-and-lifecycle.md) | `ConfigManager.{h,cpp}`, `AppController.{h,cpp}` | RAII `RegKeyGuard`, `WndProc` `this`-bridging, named mutex, `WidgetDestroyAction` & clean `HWND` mode recreation, hidden sentinel window |
+| 04 | [GDI Double-Buffered Rendering & DWM](04-gdi-rendering-and-dwm.md) | `WidgetRenderer.{h,cpp}` | 32-bit premultiplied ARGB `UpdateLayeredWindow` (`alpha = 1`), `SpeedVisibility` single-row centering, cached DIBs/back-buffers, GDI handle ownership, DWM rounded corners |
+| 05 | [In-App Flyout & Sidebar App Window Dashboard UI](05-in-app-flyout-dashboard.md) | `FlyoutMenu.{h,cpp}`, `TodoStore.{h,cpp}`, `AppController.cpp` | Minimalist Flyout ↔ resizable Sidebar App Window host, Network + Activity Monitor, direct To-Do `EDIT` input, Settings tab, `Polyline` graphs, `TrackMouseEvent`, `HitTest`, `DragDetect` |
+| 06 | [Registry Persistence & App Lifecycle](06-registry-config-and-lifecycle.md) | `ConfigManager.{h,cpp}`, `AppController.{h,cpp}` | RAII `RegKeyGuard`, `SpeedVisibility`/`Settings` persistence, `WndProc` `this`-bridging, named mutex, `WidgetDestroyAction` & clean `HWND` mode recreation, on-demand activity polling, hidden sentinel window |
 | 07 | [CLI Command Center & ANSI TUI](07-cli-tui-and-ansi-dashboard.md) | `src/cli/*`, `include/netspeed/cli/*` | Ring buffer analytics, VT100 alternate screen, UTF-8 escapes, `Ctrl+C` RAII, non-blocking input |
-| 08 | [Testing, Resources & Build Packaging](08-testing-and-build-packaging.md) | `tests/*.cpp`, `resources/*`, `package.json`, `run_latest.bat` | Pure test seams, 32-bit DIB & ARGB pixel tests, isolated Registry/mutex tests, multi-size `.ico`, SemVer `build/vX.Y.Z/`, `.rc` manifest & VersionInfo |
+| 08 | [Testing, Resources & Build Packaging](08-testing-and-build-packaging.md) | `tests/*.cpp`, `resources/*`, `package.json`, `run_latest.bat` | Pure test seams, 32-bit DIB & ARGB pixel tests, 10 suites / 377 assertions, isolated Registry/mutex/TSV tests, `ws2_32` linking, multi-size `.ico`, SemVer `build/vX.Y.Z/`, `.rc` manifest & VersionInfo |
 
 ---
 
@@ -35,8 +35,9 @@ This repository is a complete, production-grade **native C++17 + Win32 systems p
 | **RAII Resource Guards** | `MibTableGuard` (`TelemetryEngine.cpp`), `RegKeyGuard` (`ConfigManager.cpp`), `ConsoleSession` (`ConsoleSession.cpp`), `TempRegistryTreeGuard` (`test_config.cpp`) |
 | **Zero Steady-State Allocations** | Reusable `std::vector` buffers in `TelemetryEngine`; cached `backBufferDc_` / `HBRUSH` in `WidgetRenderer`; fixed-capacity ring in `DashboardStats` |
 | **C++ `this` Pointer in C Win32 Callbacks** | `StaticWndProc` (`WM_NCCREATE` + `GWLP_USERDATA`) in `AppController.cpp` and `FlyoutMenu.cpp` |
-| **Pure Functional Seams for Testing** | `IngestSample`, `ComputeDockedGeometry`, `ComputeAppWindowRect`, `ComputeRowLayout`, `PaintToDc`, `RenderArgbSurface`, `Sanitize`, `ReduceCommand`, `ClassifyWidgetDestroy`, `ParseCommand` |
+| **Pure Functional Seams for Testing** | `IngestSample`, `ClassifyProcess`, `InferDirection`, `ExtractSiteLabelFromBrowserTitle`, `InferProviderFromIp`, `ComputeDockedGeometry`, `ComputeAppWindowRect`, `ComputeRowLayout`, `PaintToDc`, `RenderArgbSurface`, `Sanitize`, `ReduceCommand`, `ClassifyWidgetDestroy`, `ParseCommand` |
 | **Windows 10/11 Shell Resilience** | Hidden `sentinelHwnd_` + `TaskbarCreated` + 2 s recovery timer + clean `HWND` mode recreation (`AppController.cpp`) + `WS_EX_LAYERED` reset & stale-parent self-healing (`TaskbarDocker.cpp`) |
+| **Zero-Privilege Network Attribution** | On-demand `GetExtendedTcpTable`/`UdpTable` + dynamic `dnsapi.dll` local DNS cache + Chromium-safe foreground browser-tab correlation + 500-entry LRU `HostLookupStore` (`NetworkActivityMonitor.cpp`, `HostLookupStore.cpp`) |
 
 ---
 
@@ -53,3 +54,4 @@ This repository is a complete, production-grade **native C++17 + Win32 systems p
 | `DPI` (96 = 100%) | Dots Per Inch; Windows scales UI coordinates by `dpi / 96` (120 = 125%, 144 = 150%, 192 = 200%). |
 | `inline constexpr` | C++17 feature allowing compile-time constants in headers without multiple-definition linker errors. |
 | `noexcept` | Promises a function will never throw C++ exceptions (important for destructors, Win32 callbacks, and pure math helpers). |
+| `GetExtendedTcpTable` / `dnsapi.dll` | Standard-user (`asInvoker`) Windows APIs for listing per-PID active TCP/UDP sockets and reading the OS local DNS cache without emitting extra network queries. |

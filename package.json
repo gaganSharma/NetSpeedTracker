@@ -1,11 +1,11 @@
 {
   "name": "netspeed-taskbar",
   "displayName": "NetSpeedTaskbar",
-  "version": "1.5.0",
-  "description": "Zero-dependency native C++17 Win32 taskbar network speed monitor, To-Do flyout dashboard, and ANSI CLI command center.",
+  "version": "2.0.0",
+  "description": "Zero-dependency native C++17 Win32 taskbar network speed monitor with minimalist Network Flyout & Sidebar Application Window dashboards, Settings & widget speed visibility controls, live per-app/per-connection Network Activity Monitor with custom IP-to-website lookup table, and ANSI CLI command center.",
   "author": "Gagan Sharma",
   "copyright": "Copyright (C) 2026 Gagan Sharma",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE (MIT + No-AI Training)",
   "repository": {
     "type": "git",
     "url": "https://github.com/gaganSharma/NetSpeedTracker.git"
@@ -13,7 +13,9 @@
   "platform": {
     "os": "win32",
     "arch": "x64",
-    "minWindows": "10.0.15063"
+    "minWindows": "10.0.15063",
+    "uacLevel": "asInvoker",
+    "dpiAwareness": "PerMonitorV2"
   },
   "language": {
     "standard": "C++17",
@@ -25,7 +27,44 @@
       "user32",
       "gdi32",
       "advapi32"
+    ],
+    "dynamicSystemDlls": [
+      "dnsapi.dll"
     ]
+  },
+  "architecture": {
+    "uiThreading": "single-ui-thread-with-on-demand-low-priority-rdns-worker",
+    "singleInstanceMutex": "Local\\NetSpeedTaskbar_SingleInstance",
+    "storage": {
+      "registryKey": "HKCU\\Software\\NetSpeedTaskbar",
+      "hostLookupFile": "%LOCALAPPDATA%\\NetSpeedTaskbar\\host_lookup.tsv",
+      "startupRegistration": "none (user-managed via shell:startup or Task Scheduler)"
+    },
+    "features": [
+      "Native Shell_TrayWnd taskbar docking with Floating Window fallback and explorer.exe crash recovery",
+      "1 Hz GetIfTable2 hardware NIC telemetry with NDIS filter/VPN exclusion and anomaly clamping",
+      "32-bit premultiplied ARGB full-container clickable widget with Both / Download-Only / Upload-Only visibility",
+      "Minimalist single-view Network Flyout and resizable Sidebar Application Window (Network + Settings)",
+      "On-demand Live Network Activity Monitor (By App / Conns, All / Web / BG filters) in Window mode",
+      "Persistent custom IP-to-website HostLookupStore (Local DNS -> Foreground Browser Tab -> Cleaned PTR/Provider -> IP)",
+      "Native ANSI CLI Command Center & live TUI dashboard (netspeed-ctl)"
+    ],
+    "modules": [
+      "AppController",
+      "ConfigManager",
+      "TelemetryEngine",
+      "NetworkActivityMonitor",
+      "HostLookupStore",
+      "TaskbarDocker",
+      "WidgetRenderer",
+      "FlyoutMenu",
+      "CommandCenter"
+    ]
+  },
+  "testing": {
+    "suites": 9,
+    "assertions": 339,
+    "runner": "netspeed_tests.exe"
   },
   "versioning": {
     "scheme": "semver",

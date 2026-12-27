@@ -27,11 +27,10 @@ enum class SystemTheme : uint32_t {
     Light = 1
 };
 
-// Active tab inside the in-app Dashboard (Flyout & App Window)
+// Active tab inside the Application Window Dashboard
 enum class DashboardTab : uint32_t {
     Network  = 0,
-    Todo     = 1,
-    Settings = 2
+    Settings = 1
 };
 
 // Which speed rows are displayed inside the taskbar / floating widget
