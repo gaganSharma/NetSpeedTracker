@@ -389,14 +389,15 @@ void NetworkActivityMonitor::EnqueueReverseDns(const std::wstring& ip) {
     rdnsCv_.notify_one();
 }
 
-std::wstring NetworkActivityMonitor::ResolveRemoteHost(const std::wstring& ip, uint64_t nowEpoch) {
+HostResolution NetworkActivityMonitor::ResolveRemoteHost(const std::wstring& ip,
+                                                         uint64_t            nowEpoch) {
     if (ip.empty()) {
         return {};
     }
     if (hostStore_.NeedsReverseDns(ip, nowEpoch)) {
         EnqueueReverseDns(ip);
     }
-    return hostStore_.Resolve(ip);
+    return hostStore_.ResolveDetailed(ip);
 }
 
 void NetworkActivityMonitor::CollectTcp4(std::vector<model::ConnectionEntry>& out,
@@ -431,16 +432,19 @@ void NetworkActivityMonitor::CollectTcp4(std::vector<model::ConnectionEntry>& ou
         const uint16_t localPort  = ntohs(static_cast<u_short>(row.dwLocalPort));
         const uint16_t remotePort = ntohs(static_cast<u_short>(row.dwRemotePort));
 
+        const HostResolution res = ResolveRemoteHost(remoteIp, nowEpoch);
         model::ConnectionEntry entry{};
-        entry.pid         = static_cast<uint32_t>(row.dwOwningPid);
-        entry.processName = ResolveProcessName(entry.pid);
-        entry.category    = ClassifyProcess(entry.processName, visibleWindowPids_.count(entry.pid) != 0);
-        entry.protocol    = model::NetworkProtocol::Tcp;
-        entry.direction   = InferDirection(localPort, remotePort, row.dwState);
-        entry.remoteIp    = remoteIp;
-        entry.remoteHost  = ResolveRemoteHost(remoteIp, nowEpoch);
-        entry.localPort   = localPort;
-        entry.remotePort  = remotePort;
+        entry.pid              = static_cast<uint32_t>(row.dwOwningPid);
+        entry.processName      = ResolveProcessName(entry.pid);
+        entry.category         = ClassifyProcess(entry.processName, visibleWindowPids_.count(entry.pid) != 0);
+        entry.protocol         = model::NetworkProtocol::Tcp;
+        entry.direction        = InferDirection(localPort, remotePort, row.dwState);
+        entry.remoteIp         = remoteIp;
+        entry.remoteHost       = res.displayName;
+        entry.isHostRecognized = res.isRecognized;
+        entry.hostConfidence   = static_cast<uint8_t>(res.source);
+        entry.localPort        = localPort;
+        entry.remotePort       = remotePort;
         out.push_back(std::move(entry));
     }
 }
@@ -477,16 +481,19 @@ void NetworkActivityMonitor::CollectTcp6(std::vector<model::ConnectionEntry>& ou
         const uint16_t localPort  = ntohs(static_cast<u_short>(row.dwLocalPort));
         const uint16_t remotePort = ntohs(static_cast<u_short>(row.dwRemotePort));
 
+        const HostResolution res = ResolveRemoteHost(remoteIp, nowEpoch);
         model::ConnectionEntry entry{};
-        entry.pid         = static_cast<uint32_t>(row.dwOwningPid);
-        entry.processName = ResolveProcessName(entry.pid);
-        entry.category    = ClassifyProcess(entry.processName, visibleWindowPids_.count(entry.pid) != 0);
-        entry.protocol    = model::NetworkProtocol::Tcp;
-        entry.direction   = InferDirection(localPort, remotePort, row.dwState);
-        entry.remoteIp    = remoteIp;
-        entry.remoteHost  = ResolveRemoteHost(remoteIp, nowEpoch);
-        entry.localPort   = localPort;
-        entry.remotePort  = remotePort;
+        entry.pid              = static_cast<uint32_t>(row.dwOwningPid);
+        entry.processName      = ResolveProcessName(entry.pid);
+        entry.category         = ClassifyProcess(entry.processName, visibleWindowPids_.count(entry.pid) != 0);
+        entry.protocol         = model::NetworkProtocol::Tcp;
+        entry.direction        = InferDirection(localPort, remotePort, row.dwState);
+        entry.remoteIp         = remoteIp;
+        entry.remoteHost       = res.displayName;
+        entry.isHostRecognized = res.isRecognized;
+        entry.hostConfidence   = static_cast<uint8_t>(res.source);
+        entry.localPort        = localPort;
+        entry.remotePort       = remotePort;
         out.push_back(std::move(entry));
     }
 }
@@ -535,9 +542,11 @@ void NetworkActivityMonitor::CollectUdp4(std::vector<model::ConnectionEntry>& ou
         entry.direction   = (localPort < 1024 || localPort == 5353)
                                 ? model::NetworkDirection::Inbound
                                 : model::NetworkDirection::Outbound;
-        entry.remoteIp    = L"*";
-        entry.remoteHost  = (localPort == 5353) ? L"mDNS (Local)" : L"UDP Socket";
-        entry.localPort   = localPort;
+        entry.remoteIp         = L"*";
+        entry.remoteHost       = (localPort == 5353) ? L"mDNS (Local)" : L"UDP Socket";
+        entry.isHostRecognized = false;
+        entry.hostConfidence   = 0;
+        entry.localPort        = localPort;
         entry.remotePort  = 0;
         out.push_back(std::move(entry));
     }
@@ -577,16 +586,22 @@ const model::NetworkActivitySnapshot& NetworkActivityMonitor::Poll() {
         if (hasFgBrowser && c.isNew && c.protocol == model::NetworkProtocol::Tcp &&
             ToLowerCopy(c.processName) == fgBrowserLower && !IsLocalOrUnspecifiedIp(c.remoteIp)) {
             hostStore_.RecordBrowserTab(c.remoteIp, fgSiteLabel, nowEpoch);
-            c.remoteHost = hostStore_.Resolve(c.remoteIp);
+            const HostResolution updated = hostStore_.ResolveDetailed(c.remoteIp);
+            c.remoteHost                 = updated.displayName;
+            c.isHostRecognized           = updated.isRecognized;
+            c.hostConfidence             = static_cast<uint8_t>(updated.source);
         }
     }
     prevConnKeys_ = std::move(nextKeys);
     hostStore_.SaveIfDirty(nowMs);
 
-    // Sort connections: newly active first, TCP before UDP, then process name
+    // Sort connections: recognized domains first, newly active first, TCP before UDP, then process name
     std::sort(conns.begin(),
               conns.end(),
               [](const model::ConnectionEntry& a, const model::ConnectionEntry& b) {
+                  if (a.isHostRecognized != b.isHostRecognized) {
+                      return a.isHostRecognized > b.isHostRecognized;
+                  }
                   if (a.isNew != b.isNew) {
                       return a.isNew > b.isNew;
                   }
@@ -699,6 +714,28 @@ std::wstring NetworkActivityMonitor::FormatPortTag(uint16_t port, model::Network
     }
 }
 
+std::wstring NetworkActivityMonitor::FormatBrowserName(const std::wstring& exeName) {
+    const std::wstring lower = ToLowerCopy(exeName);
+    if (lower == L"chrome.exe") return L"Chrome";
+    if (lower == L"msedge.exe") return L"Edge";
+    if (lower == L"firefox.exe") return L"Firefox";
+    if (lower == L"brave.exe") return L"Brave";
+    if (lower == L"opera.exe") return L"Opera";
+    if (lower == L"opera_gx.exe") return L"Opera GX";
+    if (lower == L"vivaldi.exe") return L"Vivaldi";
+    if (lower == L"arc.exe") return L"Arc";
+    if (lower == L"waterfox.exe") return L"Waterfox";
+    if (lower == L"librewolf.exe") return L"LibreWolf";
+    if (lower == L"tor.exe") return L"Tor";
+    if (lower == L"iexplore.exe") return L"IE";
+
+    // Strip trailing ".exe" for cleaner app badges
+    if (exeName.size() > 4 && ToLowerCopy(exeName.substr(exeName.size() - 4)) == L".exe") {
+        return exeName.substr(0, exeName.size() - 4);
+    }
+    return exeName;
+}
+
 std::vector<model::ConnectionEntry> NetworkActivityMonitor::FilterConnections(
     const std::vector<model::ConnectionEntry>& connections,
     model::ActivityFilter                      filter) {
@@ -709,9 +746,11 @@ std::vector<model::ConnectionEntry> NetworkActivityMonitor::FilterConnections(
     std::vector<model::ConnectionEntry> filtered;
     filtered.reserve(connections.size());
     for (const auto& c : connections) {
-        if (filter == model::ActivityFilter::Browsers &&
-            (c.category == model::ProcessCategory::Browser || c.remotePort == 443 ||
-             c.remotePort == 80)) {
+        if (filter == model::ActivityFilter::BrowserDomains &&
+            c.category == model::ProcessCategory::Browser) {
+            filtered.push_back(c);
+        } else if (filter == model::ActivityFilter::Apps &&
+                   c.category == model::ProcessCategory::App) {
             filtered.push_back(c);
         } else if (filter == model::ActivityFilter::Background &&
                    c.category == model::ProcessCategory::Background) {
@@ -757,11 +796,44 @@ std::vector<model::AppNetworkSummary> NetworkActivityMonitor::AggregateByApp(
         }
 
         const std::wstring& host = !c.remoteHost.empty() ? c.remoteHost : c.remoteIp;
-        if (!host.empty() && host != L"*" && summary.topHosts.size() < kMaxTopHostsPerApp) {
-            if (std::find(summary.topHosts.begin(), summary.topHosts.end(), host) ==
-                summary.topHosts.end()) {
+        if (!host.empty() && host != L"*") {
+            if (c.isHostRecognized) {
+                ++summary.recognizedCount;
+                if (summary.recognizedHosts.size() < kMaxTopHostsPerApp &&
+                    std::find(summary.recognizedHosts.begin(), summary.recognizedHosts.end(), host) ==
+                        summary.recognizedHosts.end()) {
+                    summary.recognizedHosts.push_back(host);
+                }
+            } else {
+                ++summary.unrecognizedCount;
+                if (summary.unrecognizedHosts.size() < kMaxTopHostsPerApp &&
+                    std::find(summary.unrecognizedHosts.begin(),
+                              summary.unrecognizedHosts.end(),
+                              host) == summary.unrecognizedHosts.end()) {
+                    summary.unrecognizedHosts.push_back(host);
+                }
+            }
+            if (summary.topHosts.size() < kMaxTopHostsPerApp &&
+                std::find(summary.topHosts.begin(), summary.topHosts.end(), host) ==
+                    summary.topHosts.end()) {
                 summary.topHosts.push_back(host);
             }
+        }
+    }
+
+    // Prefer recognized hosts ahead of unrecognized in topHosts
+    for (auto& summary : apps) {
+        if (!summary.recognizedHosts.empty()) {
+            std::vector<std::wstring> ordered = summary.recognizedHosts;
+            for (const auto& u : summary.unrecognizedHosts) {
+                if (ordered.size() >= kMaxTopHostsPerApp) {
+                    break;
+                }
+                if (std::find(ordered.begin(), ordered.end(), u) == ordered.end()) {
+                    ordered.push_back(u);
+                }
+            }
+            summary.topHosts = std::move(ordered);
         }
     }
 
@@ -784,6 +856,91 @@ std::vector<model::AppNetworkSummary> NetworkActivityMonitor::AggregateByApp(
               });
 
     return apps;
+}
+
+std::vector<model::DomainActivityEntry> NetworkActivityMonitor::AggregateByDomain(
+    const std::vector<model::ConnectionEntry>& connections,
+    model::ActivityFilter                      filter) {
+    const auto filtered = FilterConnections(connections, filter);
+
+    std::unordered_map<std::wstring, size_t> keyToIdx;
+    std::vector<model::DomainActivityEntry>  domains;
+    domains.reserve(filtered.size());
+
+    for (const auto& c : filtered) {
+        const std::wstring host = !c.remoteHost.empty() ? c.remoteHost : c.remoteIp;
+        if (host.empty() || host == L"*") {
+            continue;
+        }
+        const std::wstring procLower = ToLowerCopy(c.processName);
+        const std::wstring key       = ToLowerCopy(host) + L"|" + procLower + L"|" +
+                                       (c.isHostRecognized ? L"1" : L"0");
+
+        auto it = keyToIdx.find(key);
+        if (it == keyToIdx.end()) {
+            model::DomainActivityEntry entry{};
+            entry.domain            = host;
+            entry.processName       = c.processName;
+            entry.browserName       = FormatBrowserName(c.processName);
+            entry.category          = c.category;
+            entry.protocol          = c.protocol;
+            entry.direction         = c.direction;
+            entry.remotePort        = c.remotePort;
+            entry.isRecognized      = c.isHostRecognized;
+            entry.hostConfidence    = c.hostConfidence;
+            entry.hasRecentActivity = c.isNew;
+            entry.connectionCount   = 1;
+            keyToIdx[key]           = domains.size();
+            domains.push_back(std::move(entry));
+        } else {
+            auto& entry = domains[it->second];
+            ++entry.connectionCount;
+            if (c.isNew) {
+                entry.hasRecentActivity = true;
+            }
+            if (c.hostConfidence > entry.hostConfidence) {
+                entry.hostConfidence = c.hostConfidence;
+            }
+            if (c.remotePort == 443) {
+                entry.remotePort = 443;
+            }
+        }
+    }
+
+    // Prioritized ordering:
+    // 1. Recognized domains strictly before Unrecognized domains/IPs
+    // 2. Browsers ahead of non-browsers
+    // 3. Recently active (new sockets) first
+    // 4. Higher confidence (LocalDns > BrowserTab > ReverseDns)
+    // 5. Higher active connection count
+    // 6. Alphabetical domain, then browser name
+    std::sort(domains.begin(),
+              domains.end(),
+              [](const model::DomainActivityEntry& a, const model::DomainActivityEntry& b) {
+                  if (a.isRecognized != b.isRecognized) {
+                      return a.isRecognized > b.isRecognized;
+                  }
+                  const bool aBrowser = (a.category == model::ProcessCategory::Browser);
+                  const bool bBrowser = (b.category == model::ProcessCategory::Browser);
+                  if (aBrowser != bBrowser) {
+                      return aBrowser > bBrowser;
+                  }
+                  if (a.hasRecentActivity != b.hasRecentActivity) {
+                      return a.hasRecentActivity > b.hasRecentActivity;
+                  }
+                  if (a.hostConfidence != b.hostConfidence) {
+                      return a.hostConfidence > b.hostConfidence;
+                  }
+                  if (a.connectionCount != b.connectionCount) {
+                      return a.connectionCount > b.connectionCount;
+                  }
+                  if (a.domain != b.domain) {
+                      return a.domain < b.domain;
+                  }
+                  return a.browserName < b.browserName;
+              });
+
+    return domains;
 }
 
 } // namespace netspeed::telemetry

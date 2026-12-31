@@ -74,6 +74,14 @@ void TestClassificationAndHelpers() {
                "NetAct_FormatQuicTag");
     ExpectTrue(NetworkActivityMonitor::FormatPortTag(53, NetworkProtocol::Udp) == L"53/DNS",
                "NetAct_FormatDnsTag");
+    ExpectTrue(NetworkActivityMonitor::FormatBrowserName(L"chrome.exe") == L"Chrome",
+               "NetAct_FormatBrowserChrome");
+    ExpectTrue(NetworkActivityMonitor::FormatBrowserName(L"msedge.exe") == L"Edge",
+               "NetAct_FormatBrowserEdge");
+    ExpectTrue(NetworkActivityMonitor::FormatBrowserName(L"firefox.exe") == L"Firefox",
+               "NetAct_FormatBrowserFirefox");
+    ExpectTrue(NetworkActivityMonitor::FormatBrowserName(L"opera_gx.exe") == L"Opera GX",
+               "NetAct_FormatBrowserOperaGx");
 }
 
 void TestFilteringAndAggregation() {
@@ -96,7 +104,9 @@ void TestFilteringAndAggregation() {
                                     443,
                                     0.0,
                                     0.0,
-                                    true});
+                                    true,
+                                    true,
+                                    3});
     conns.push_back(ConnectionEntry{100,
                                     L"chrome.exe",
                                     ProcessCategory::Browser,
@@ -108,19 +118,23 @@ void TestFilteringAndAggregation() {
                                     443,
                                     0.0,
                                     0.0,
-                                    false});
+                                    false,
+                                    true,
+                                    3});
     conns.push_back(ConnectionEntry{100,
                                     L"chrome.exe",
                                     ProcessCategory::Browser,
                                     NetworkProtocol::Tcp,
                                     NetworkDirection::Outbound,
-                                    L"142.250.193.78",
-                                    L"youtube.com", // duplicate host should deduplicate
+                                    L"104.18.32.7",
+                                    L"104.18.32.7 (Cloudflare CDN)",
                                     51003,
                                     443,
                                     0.0,
                                     0.0,
-                                    false});
+                                    false,
+                                    false,
+                                    0});
     conns.push_back(ConnectionEntry{200,
                                     L"OneDrive.exe",
                                     ProcessCategory::Background,
@@ -151,16 +165,32 @@ void TestFilteringAndAggregation() {
     // chrome.exe has isNew=true and 3 connections -> sorted first
     ExpectTrue(allApps[0].processName == L"chrome.exe", "NetAct_AggregateChromeFirst");
     ExpectEqInt(static_cast<int>(allApps[0].activeConnections), 3, "NetAct_AggregateChrome3Conns");
-    ExpectEqInt(static_cast<int>(allApps[0].topHosts.size()), 2, "NetAct_AggregateChromeDedupsHosts");
+    ExpectEqInt(static_cast<int>(allApps[0].recognizedHosts.size()), 2, "NetAct_AggregateChromeRecognizedCount");
+    ExpectEqInt(static_cast<int>(allApps[0].unrecognizedHosts.size()), 1, "NetAct_AggregateChromeUnrecognizedCount");
     ExpectTrue(allApps[0].hasRecentActivity, "NetAct_AggregateChromeRecentFlag");
+
+    // AggregateByDomain with default BrowserDomains filter strictly includes browsers & prioritizes recognized domains
+    const auto domains =
+        NetworkActivityMonitor::AggregateByDomain(conns, ActivityFilter::BrowserDomains);
+    ExpectEqInt(static_cast<int>(domains.size()), 3, "NetAct_AggregateByDomainBrowserOnlyCount");
+    ExpectTrue(domains[0].isRecognized && domains[0].domain == L"youtube.com" &&
+                   domains[0].browserName == L"Chrome",
+               "NetAct_AggregateByDomainPrioritizesActiveRecognizedBrowserDomain");
+    ExpectTrue(!domains.back().isRecognized && domains.back().browserName == L"Chrome",
+               "NetAct_AggregateByDomainPlacesUnrecognizedAfterRecognized");
 
     const auto bgConns = NetworkActivityMonitor::FilterConnections(conns, ActivityFilter::Background);
     ExpectEqInt(static_cast<int>(bgConns.size()), 1, "NetAct_FilterBackgroundOnlyOneDrive");
     ExpectTrue(bgConns[0].processName == L"OneDrive.exe", "NetAct_FilterBackgroundMatchName");
 
-    const auto webConns = NetworkActivityMonitor::FilterConnections(conns, ActivityFilter::Browsers);
-    // 3 chrome + 1 OneDrive on port 443 (HTTPS web traffic)
-    ExpectEqInt(static_cast<int>(webConns.size()), 4, "NetAct_FilterWebMatchesBrowserAndHttps");
+    const auto appConns = NetworkActivityMonitor::FilterConnections(conns, ActivityFilter::Apps);
+    ExpectEqInt(static_cast<int>(appConns.size()), 1, "NetAct_FilterAppsOnlyCode");
+    ExpectTrue(appConns[0].processName == L"Code.exe", "NetAct_FilterAppsMatchName");
+
+    const auto browserConns =
+        NetworkActivityMonitor::FilterConnections(conns, ActivityFilter::BrowserDomains);
+    // Strictly browser processes only (excludes OneDrive even on port 443)
+    ExpectEqInt(static_cast<int>(browserConns.size()), 3, "NetAct_FilterBrowserDomainsStrictlyBrowsers");
 }
 
 void TestLivePollSmoke() {

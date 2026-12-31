@@ -145,29 +145,33 @@ enum class ProcessCategory : uint8_t {
 };
 
 enum class ActivityViewMode : uint8_t {
-    ByApp       = 0,
-    Connections = 1
+    Domains     = 0, // Default: Prioritized operated domains (Recognized vs. Unrecognized) with browser badge
+    ByApp       = 1,
+    Connections = 2
 };
 
 enum class ActivityFilter : uint8_t {
-    All        = 0,
-    Browsers   = 1,
-    Background = 2
+    BrowserDomains = 0, // Default: Prioritized browser-operated domains only
+    All            = 1,
+    Apps           = 2,
+    Background     = 3
 };
 
 struct ConnectionEntry {
-    uint32_t         pid         = 0;
+    uint32_t         pid              = 0;
     std::wstring     processName;
-    ProcessCategory  category    = ProcessCategory::App;
-    NetworkProtocol  protocol    = NetworkProtocol::Tcp;
-    NetworkDirection direction   = NetworkDirection::Outbound;
+    ProcessCategory  category         = ProcessCategory::App;
+    NetworkProtocol  protocol         = NetworkProtocol::Tcp;
+    NetworkDirection direction        = NetworkDirection::Outbound;
     std::wstring     remoteIp;
     std::wstring     remoteHost; // Resolved domain/hostname (or remoteIp if unresolved)
-    uint16_t         localPort   = 0;
-    uint16_t         remotePort  = 0;
-    double           downloadBps = 0.0;
-    double           uploadBps   = 0.0;
-    bool             isNew       = false;
+    uint16_t         localPort        = 0;
+    uint16_t         remotePort       = 0;
+    double           downloadBps      = 0.0;
+    double           uploadBps        = 0.0;
+    bool             isNew            = false;
+    bool             isHostRecognized = false; // True when domain/site was confidently recognized
+    uint8_t          hostConfidence   = 0;     // 3=LocalDns, 2=BrowserTab, 1=ReverseDns, 0=Unknown
 };
 
 struct AppNetworkSummary {
@@ -178,9 +182,27 @@ struct AppNetworkSummary {
     uint32_t                  outboundCount     = 0;
     uint32_t                  inboundCount      = 0;
     std::vector<std::wstring> topHosts;
+    std::vector<std::wstring> recognizedHosts;
+    std::vector<std::wstring> unrecognizedHosts;
+    uint32_t                  recognizedCount   = 0;
+    uint32_t                  unrecognizedCount = 0;
     double                    downloadBps       = 0.0;
     double                    uploadBps         = 0.0;
     bool                      hasRecentActivity = false;
+};
+
+struct DomainActivityEntry {
+    std::wstring     domain;
+    std::wstring     processName;
+    std::wstring     browserName; // Human-friendly browser/app label (e.g. "Chrome", "Edge", "Firefox")
+    ProcessCategory  category          = ProcessCategory::App;
+    NetworkProtocol  protocol          = NetworkProtocol::Tcp;
+    NetworkDirection direction         = NetworkDirection::Outbound;
+    uint16_t         remotePort        = 0;
+    uint32_t         connectionCount   = 0;
+    bool             isRecognized      = false;
+    uint8_t          hostConfidence    = 0;
+    bool             hasRecentActivity = false;
 };
 
 struct NetworkActivitySnapshot {

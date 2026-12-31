@@ -12,12 +12,14 @@ namespace netspeed::ui {
 
 namespace {
 
-constexpr int   kBaseFlyoutWidth      = 304;
-constexpr int   kBaseFlyoutHeight     = 312;
-constexpr int   kBaseSidebarWidth     = 176;
-constexpr int   kBaseAnchorGap        = 8;
-constexpr int   kBaseActivityAppRowH  = 34;
-constexpr int   kBaseActivityConnRowH = 26;
+constexpr int   kBaseFlyoutWidth        = 304;
+constexpr int   kBaseFlyoutHeight       = 312;
+constexpr int   kBaseSidebarWidth       = 176;
+constexpr int   kBaseAnchorGap          = 8;
+constexpr int   kBaseActivityDomainRowH = 28;
+constexpr int   kBaseActivityAppRowH    = 46;
+constexpr int   kBaseActivityConnRowH   = 26;
+constexpr int   kBaseSectionHeaderH     = 20;
 
 constexpr DWORD kDwmwaUseImmersiveDarkMode   = 20;
 constexpr DWORD kDwmwaWindowCornerPreference = 33;
@@ -483,14 +485,14 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
         if (activeTab == model::DashboardTab::Network) {
             int       ny        = cy;
             const int cardW     = (cInner - cGap) / 2;
-            const int cardH     = ScaleByDpi(68, dpi);
+            const int cardH     = ScaleByDpi(60, dpi);
             layout.downloadCard = {cLeft, ny, cLeft + cardW, ny + cardH};
             layout.uploadCard   = {cLeft + cardW + cGap, ny, cRight, ny + cardH};
             ny += cardH + cGap;
 
-            const int remainingH = std::max(ScaleByDpi(160, dpi), contentBottom - ny);
+            const int remainingH = std::max(ScaleByDpi(180, dpi), contentBottom - ny);
             const int graphH     = std::clamp(
-                (remainingH * 34) / 100, ScaleByDpi(82, dpi), ScaleByDpi(136, dpi));
+                (remainingH * 24) / 100, ScaleByDpi(72, dpi), ScaleByDpi(108, dpi));
             layout.graphCard = {cLeft, ny, cRight, ny + graphH};
 
             const int plotPadX   = ScaleByDpi(10, dpi);
@@ -502,40 +504,53 @@ FlyoutLayout FlyoutMenu::ComputeLayout(int                  width,
                                     layout.graphCard.bottom - plotPadB};
             ny += graphH + cGap;
 
-            // Live Network Activity card
-            const int actBottom = std::max(ny + ScaleByDpi(90, dpi), contentBottom);
+            // Readjusted Live Network Activity card: spacious 2-row toolbar + prioritized list
+            const int actBottom = std::max(ny + ScaleByDpi(120, dpi), contentBottom);
             layout.activityCard = {cLeft, ny, cRight, actBottom};
 
             const int actPad  = ScaleByDpi(8, dpi);
-            const int actHdrH = ScaleByDpi(24, dpi);
+            const int row1H   = ScaleByDpi(22, dpi);
+            const int row2H   = ScaleByDpi(22, dpi);
             const int pillH   = ScaleByDpi(20, dpi);
-            const int pillGap = ScaleByDpi(3, dpi);
-            const int grpGap  = ScaleByDpi(6, dpi);
+            const int pillGap = ScaleByDpi(4, dpi);
             const int hdrTop  = ny + ScaleByDpi(6, dpi);
-            const int pillTop = hdrTop + (actHdrH - pillH) / 2;
+            const int pill1Y  = hdrTop + (row1H - pillH) / 2;
 
+            // Row 1 right: View Mode segmented pills [Domains | By App | Conns]
             int       rx     = cRight - actPad;
-            const int bgW    = ScaleByDpi(30, dpi);
-            const int webW   = ScaleByDpi(36, dpi);
-            const int allW   = ScaleByDpi(28, dpi);
-            const int connsW = ScaleByDpi(46, dpi);
-            const int byAppW = ScaleByDpi(48, dpi);
+            const int connsW = ScaleByDpi(48, dpi);
+            const int byAppW = ScaleByDpi(50, dpi);
+            const int domW   = ScaleByDpi(58, dpi);
 
-            layout.activityFilterBgBtn  = {rx - bgW, pillTop, rx, pillTop + pillH};
-            rx -= bgW + pillGap;
-            layout.activityFilterWebBtn = {rx - webW, pillTop, rx, pillTop + pillH};
-            rx -= webW + pillGap;
-            layout.activityFilterAllBtn = {rx - allW, pillTop, rx, pillTop + pillH};
-            rx -= allW + grpGap;
-            layout.activityViewConnsBtn = {rx - connsW, pillTop, rx, pillTop + pillH};
+            layout.activityViewConnsBtn = {rx - connsW, pill1Y, rx, pill1Y + pillH};
             rx -= connsW + pillGap;
-            layout.activityViewAppBtn   = {rx - byAppW, pillTop, rx, pillTop + pillH};
-            rx -= byAppW + ScaleByDpi(6, dpi);
+            layout.activityViewAppBtn = {rx - byAppW, pill1Y, rx, pill1Y + pillH};
+            rx -= byAppW + pillGap;
+            layout.activityViewDomBtn = {rx - domW, pill1Y, rx, pill1Y + pillH};
+            rx -= domW + ScaleByDpi(6, dpi);
 
             layout.activityHeaderRect = {
-                cLeft + actPad, hdrTop, std::max(cLeft + actPad + 40, rx), hdrTop + actHdrH};
+                cLeft + actPad, hdrTop, std::max(cLeft + actPad + 40, rx), hdrTop + row1H};
+
+            // Row 2 left: Clean Filter strip [Browsers | All | Apps | BG]
+            const int row2Top  = hdrTop + row1H + ScaleByDpi(4, dpi);
+            const int pill2Y   = row2Top + (row2H - pillH) / 2;
+            int       fx       = cLeft + actPad;
+            const int fBrowW   = ScaleByDpi(66, dpi);
+            const int fAllW    = ScaleByDpi(34, dpi);
+            const int fAppsW   = ScaleByDpi(44, dpi);
+            const int fBgW     = ScaleByDpi(34, dpi);
+
+            layout.activityFilterWebBtn = {fx, pill2Y, fx + fBrowW, pill2Y + pillH};
+            fx += fBrowW + pillGap;
+            layout.activityFilterAllBtn = {fx, pill2Y, fx + fAllW, pill2Y + pillH};
+            fx += fAllW + pillGap;
+            layout.activityFilterAppsBtn = {fx, pill2Y, fx + fAppsW, pill2Y + pillH};
+            fx += fAppsW + pillGap;
+            layout.activityFilterBgBtn = {fx, pill2Y, fx + fBgW, pill2Y + pillH};
+
             layout.activityListRect = {cLeft + actPad,
-                                       hdrTop + actHdrH + ScaleByDpi(4, dpi),
+                                       row2Top + row2H + ScaleByDpi(6, dpi),
                                        cRight - actPad,
                                        actBottom - ScaleByDpi(6, dpi)};
         } else {
@@ -629,10 +644,12 @@ FlyoutHitResult FlyoutMenu::HitTest(int                 x,
     if (PointInRect(x, y, layout.exitBtn)) return {FlyoutAction::Exit};
 
     if (activeTab == model::DashboardTab::Network) {
+        if (PointInRect(x, y, layout.activityViewDomBtn)) return {FlyoutAction::ActivityViewDomains};
         if (PointInRect(x, y, layout.activityViewAppBtn)) return {FlyoutAction::ActivityViewByApp};
         if (PointInRect(x, y, layout.activityViewConnsBtn)) return {FlyoutAction::ActivityViewConnections};
-        if (PointInRect(x, y, layout.activityFilterAllBtn)) return {FlyoutAction::ActivityFilterAll};
         if (PointInRect(x, y, layout.activityFilterWebBtn)) return {FlyoutAction::ActivityFilterBrowsers};
+        if (PointInRect(x, y, layout.activityFilterAllBtn)) return {FlyoutAction::ActivityFilterAll};
+        if (PointInRect(x, y, layout.activityFilterAppsBtn)) return {FlyoutAction::ActivityFilterApps};
         if (PointInRect(x, y, layout.activityFilterBgBtn)) return {FlyoutAction::ActivityFilterBackground};
         return {};
     }
@@ -1036,16 +1053,35 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
             const model::NetworkActivitySnapshot& act =
                 (viewModel.activity != nullptr) ? *viewModel.activity : emptyAct;
 
+            const auto filteredDomains = telemetry::NetworkActivityMonitor::AggregateByDomain(
+                act.connections, viewModel.activityFilter);
             const auto filteredApps = telemetry::NetworkActivityMonitor::AggregateByApp(
                 act.connections, viewModel.activityFilter);
             const auto filteredConns = telemetry::NetworkActivityMonitor::FilterConnections(
                 act.connections, viewModel.activityFilter);
-            const size_t itemCount = (viewModel.activityView == model::ActivityViewMode::ByApp)
-                                         ? filteredApps.size()
-                                         : filteredConns.size();
+
+            size_t recognizedDomCount   = 0;
+            size_t unrecognizedDomCount = 0;
+            for (const auto& d : filteredDomains) {
+                if (d.isRecognized) {
+                    ++recognizedDomCount;
+                } else {
+                    ++unrecognizedDomCount;
+                }
+            }
+
+            const size_t itemCount =
+                (viewModel.activityView == model::ActivityViewMode::Domains)
+                    ? filteredDomains.size()
+                    : ((viewModel.activityView == model::ActivityViewMode::ByApp)
+                           ? filteredApps.size()
+                           : filteredConns.size());
 
             const std::wstring actTitle =
-                L"Network Activity (" + std::to_wstring(itemCount) + L")";
+                (viewModel.activityView == model::ActivityViewMode::Domains)
+                    ? (L"Network Activity \x00B7 " + std::to_wstring(recognizedDomCount) +
+                       L" known, " + std::to_wstring(unrecognizedDomCount) + L" unrec")
+                    : (L"Network Activity (" + std::to_wstring(itemCount) + L")");
             SelectObject(memDc, labelFont_);
             SetTextColor(memDc, pal.textPrimary);
             RECT hdrR = layout.activityHeaderRect;
@@ -1069,6 +1105,10 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                 DrawTextW(memDc, text, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             };
 
+            drawMiniPill(layout.activityViewDomBtn,
+                         L"Domains",
+                         viewModel.activityView == model::ActivityViewMode::Domains,
+                         viewModel.hovered.action == FlyoutAction::ActivityViewDomains);
             drawMiniPill(layout.activityViewAppBtn,
                          L"By App",
                          viewModel.activityView == model::ActivityViewMode::ByApp,
@@ -1077,14 +1117,19 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                          L"Conns",
                          viewModel.activityView == model::ActivityViewMode::Connections,
                          viewModel.hovered.action == FlyoutAction::ActivityViewConnections);
+
+            drawMiniPill(layout.activityFilterWebBtn,
+                         L"Browsers",
+                         viewModel.activityFilter == model::ActivityFilter::BrowserDomains,
+                         viewModel.hovered.action == FlyoutAction::ActivityFilterBrowsers);
             drawMiniPill(layout.activityFilterAllBtn,
                          L"All",
                          viewModel.activityFilter == model::ActivityFilter::All,
                          viewModel.hovered.action == FlyoutAction::ActivityFilterAll);
-            drawMiniPill(layout.activityFilterWebBtn,
-                         L"Web",
-                         viewModel.activityFilter == model::ActivityFilter::Browsers,
-                         viewModel.hovered.action == FlyoutAction::ActivityFilterBrowsers);
+            drawMiniPill(layout.activityFilterAppsBtn,
+                         L"Apps",
+                         viewModel.activityFilter == model::ActivityFilter::Apps,
+                         viewModel.hovered.action == FlyoutAction::ActivityFilterApps);
             drawMiniPill(layout.activityFilterBgBtn,
                          L"BG",
                          viewModel.activityFilter == model::ActivityFilter::Background,
@@ -1092,7 +1137,7 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
 
             HPEN      actDivPen = CreatePen(PS_SOLID, 1, pal.gridLine);
             HGDIOBJ   oldActPen = SelectObject(memDc, actDivPen);
-            const int divY      = layout.activityListRect.top - ScaleByDpi(2, dpi);
+            const int divY      = layout.activityListRect.top - ScaleByDpi(3, dpi);
             MoveToEx(memDc, layout.activityListRect.left, divY, nullptr);
             LineTo(memDc, layout.activityListRect.right, divY);
             SelectObject(memDc, oldActPen);
@@ -1111,11 +1156,15 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                 SelectObject(memDc, smallFont_);
                 SetTextColor(memDc, pal.textSecondary);
                 RECT emptyR = layout.activityListRect;
+                const wchar_t* emptyMsg =
+                    (viewModel.activityFilter == model::ActivityFilter::BrowserDomains)
+                        ? L"No active browser domains right now (switch to All for background apps)"
+                        : L"No matching active connections right now";
                 DrawTextW(memDc,
-                          L"No matching active connections right now",
+                          emptyMsg,
                           -1,
                           &emptyR,
-                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
             } else {
                 const int savedDc = SaveDC(memDc);
                 IntersectClipRect(memDc,
@@ -1128,12 +1177,23 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                 const int listH   = layout.activityListRect.bottom - layout.activityListRect.top;
                 const int scrollW = ScaleByDpi(7, dpi);
                 const int rowW    = std::max(40, listW - scrollW);
+                const int secH    = ScaleByDpi(kBaseSectionHeaderH, dpi);
                 const int rowH    = ScaleByDpi(
-                    (viewModel.activityView == model::ActivityViewMode::ByApp)
-                        ? kBaseActivityAppRowH
-                        : kBaseActivityConnRowH,
+                    (viewModel.activityView == model::ActivityViewMode::Domains)
+                        ? kBaseActivityDomainRowH
+                        : ((viewModel.activityView == model::ActivityViewMode::ByApp)
+                               ? kBaseActivityAppRowH
+                               : kBaseActivityConnRowH),
                     dpi);
-                const int totalH   = static_cast<int>(itemCount) * rowH;
+
+                int secCount = 0;
+                if (viewModel.activityView == model::ActivityViewMode::Domains) {
+                    if (recognizedDomCount > 0) ++secCount;
+                    if (unrecognizedDomCount > 0) ++secCount;
+                } else if (viewModel.activityView == model::ActivityViewMode::Connections) {
+                    secCount = 2;
+                }
+                const int totalH   = static_cast<int>(itemCount) * rowH + secCount * secH;
                 const int maxScrl  = std::max(0, totalH - std::max(1, listH));
                 const int scrlClmp = std::clamp(viewModel.activityScroll, 0, maxScrl);
 
@@ -1160,8 +1220,141 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                     }
                 };
 
+                auto joinHosts = [](const std::vector<std::wstring>& hosts) -> std::wstring {
+                    std::wstring out;
+                    for (size_t hi = 0; hi < hosts.size(); ++hi) {
+                        if (hi > 0) {
+                            out += L", ";
+                        }
+                        out += hosts[hi];
+                    }
+                    return out;
+                };
+
                 int ry = layout.activityListRect.top - scrlClmp;
-                if (viewModel.activityView == model::ActivityViewMode::ByApp) {
+                if (viewModel.activityView == model::ActivityViewMode::Domains) {
+                    std::vector<const model::DomainActivityEntry*> recList;
+                    std::vector<const model::DomainActivityEntry*> unrecList;
+                    for (const auto& d : filteredDomains) {
+                        if (d.isRecognized) {
+                            recList.push_back(&d);
+                        } else {
+                            unrecList.push_back(&d);
+                        }
+                    }
+
+                    const int dotSize   = ScaleByDpi(6, dpi);
+                    const int browserW  = ScaleByDpi(64, dpi);
+                    const int browserH  = ScaleByDpi(17, dpi);
+                    const int metaW     = ScaleByDpi(118, dpi);
+
+                    auto drawDomainSection = [&](const std::wstring&                                 title,
+                                                 COLORREF                                            hdrCol,
+                                                 const std::vector<const model::DomainActivityEntry*>& list) {
+                        if (list.empty()) {
+                            return;
+                        }
+                        const int secTop = ry;
+                        const int secBot = ry + secH;
+                        ry += secH;
+                        if (secBot > layout.activityListRect.top &&
+                            secTop < layout.activityListRect.bottom) {
+                            RECT secR{layout.activityListRect.left + ScaleByDpi(2, dpi),
+                                      secTop,
+                                      layout.activityListRect.left + rowW - ScaleByDpi(2, dpi),
+                                      secBot};
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, hdrCol);
+                            DrawTextW(memDc,
+                                      title.c_str(),
+                                      static_cast<int>(title.size()),
+                                      &secR,
+                                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                        }
+
+                        for (const auto* domPtr : list) {
+                            const auto& d         = *domPtr;
+                            const int   rowTop    = ry;
+                            const int   rowBottom = ry + rowH;
+                            ry += rowH;
+                            if (rowBottom <= layout.activityListRect.top ||
+                                rowTop >= layout.activityListRect.bottom) {
+                                continue;
+                            }
+
+                            const int rxL = layout.activityListRect.left + ScaleByDpi(2, dpi);
+                            const int rxR = layout.activityListRect.left + rowW - ScaleByDpi(2, dpi);
+
+                            const COLORREF dotCol =
+                                d.hasRecentActivity
+                                    ? (d.isRecognized ? pal.downloadAccent : pal.warningAccent)
+                                    : pal.cardBorder;
+                            const int dotY = rowTop + (rowH - dotSize) / 2;
+                            DrawRoundedPanel(memDc,
+                                             RECT{rxL, dotY, rxL + dotSize, dotY + dotSize},
+                                             dotSize,
+                                             dotCol,
+                                             dotCol);
+
+                            // Prominent Browser / App Name badge on every row
+                            const int      bX = rxL + dotSize + ScaleByDpi(6, dpi);
+                            const int      bY = rowTop + (rowH - browserH) / 2;
+                            const RECT     bR{bX, bY, bX + browserW, bY + browserH};
+                            const COLORREF bCol = categoryBadgeColor(d.category);
+                            DrawRoundedPanel(memDc, bR, ScaleByDpi(4, dpi), pal.buttonBg, bCol);
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, bCol);
+                            RECT bTxt = bR;
+                            DrawTextW(memDc,
+                                      d.browserName.c_str(),
+                                      static_cast<int>(d.browserName.size()),
+                                      &bTxt,
+                                      DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+                            // Right-aligned direction, connection count & protocol
+                            const bool         isOut = (d.direction == model::NetworkDirection::Outbound);
+                            const std::wstring portTag =
+                                telemetry::NetworkActivityMonitor::FormatPortTag(d.remotePort, d.protocol);
+                            const std::wstring metaStr =
+                                std::wstring(isOut ? L"OUT" : L"IN") + L" \x00B7 " +
+                                std::to_wstring(d.connectionCount) + L" \x00B7 " + portTag;
+                            RECT metaR{rxR - metaW, rowTop, rxR, rowBottom};
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, pal.textSecondary);
+                            DrawTextW(memDc,
+                                      metaStr.c_str(),
+                                      static_cast<int>(metaStr.size()),
+                                      &metaR,
+                                      DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+                            // Operated Domain / Site name
+                            RECT domR{bR.right + ScaleByDpi(8, dpi),
+                                      rowTop,
+                                      metaR.left - ScaleByDpi(6, dpi),
+                                      rowBottom};
+                            SelectObject(memDc, d.isRecognized ? labelFont_ : smallFont_);
+                            SetTextColor(memDc, d.isRecognized ? pal.textPrimary : pal.warningAccent);
+                            DrawTextW(memDc,
+                                      d.domain.c_str(),
+                                      static_cast<int>(d.domain.size()),
+                                      &domR,
+                                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                        }
+                    };
+
+                    const bool isBrowserOnly =
+                        (viewModel.activityFilter == model::ActivityFilter::BrowserDomains);
+                    drawDomainSection(
+                        (isBrowserOnly ? L"RECOGNIZED BROWSER DOMAINS (" : L"RECOGNIZED DOMAINS (") +
+                            std::to_wstring(recList.size()) + L")",
+                        pal.downloadAccent,
+                        recList);
+                    drawDomainSection(
+                        (isBrowserOnly ? L"UNRECOGNIZED BROWSER IPs (" : L"UNRECOGNIZED / RAW IPs (") +
+                            std::to_wstring(unrecList.size()) + L")",
+                        pal.warningAccent,
+                        unrecList);
+                } else if (viewModel.activityView == model::ActivityViewMode::ByApp) {
                     const int dotSize = ScaleByDpi(6, dpi);
                     const int badgeW  = ScaleByDpi(32, dpi);
                     const int badgeH  = ScaleByDpi(15, dpi);
@@ -1178,11 +1371,12 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
 
                         const int rxL    = layout.activityListRect.left + ScaleByDpi(2, dpi);
                         const int rxR    = layout.activityListRect.left + rowW - ScaleByDpi(2, dpi);
-                        const int line1B = rowTop + ScaleByDpi(18, dpi);
+                        const int line1B = rowTop + ScaleByDpi(16, dpi);
+                        const int line2B = line1B + ScaleByDpi(14, dpi);
 
                         const COLORREF dotCol =
                             app.hasRecentActivity ? pal.downloadAccent : pal.cardBorder;
-                        const int dotY = rowTop + (ScaleByDpi(18, dpi) - dotSize) / 2;
+                        const int dotY = rowTop + (ScaleByDpi(16, dpi) - dotSize) / 2;
                         DrawRoundedPanel(memDc,
                                          RECT{rxL, dotY, rxL + dotSize, dotY + dotSize},
                                          dotSize,
@@ -1190,7 +1384,7 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                                          dotCol);
 
                         const int      badgeX = rxL + dotSize + ScaleByDpi(6, dpi);
-                        const int      badgeY = rowTop + (ScaleByDpi(18, dpi) - badgeH) / 2;
+                        const int      badgeY = rowTop + (ScaleByDpi(16, dpi) - badgeH) / 2;
                         const RECT     badgeR{badgeX, badgeY, badgeX + badgeW, badgeY + badgeH};
                         const COLORREF catCol = categoryBadgeColor(app.category);
                         DrawRoundedPanel(memDc, badgeR, ScaleByDpi(4, dpi), pal.buttonBg, catCol);
@@ -1203,12 +1397,17 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                                   &bTxt,
                                   DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
+                        const std::wstring appLabel =
+                            (app.category == model::ProcessCategory::Browser)
+                                ? (telemetry::NetworkActivityMonitor::FormatBrowserName(app.processName) +
+                                   L" (" + app.processName + L")")
+                                : app.processName;
                         RECT nameR{badgeR.right + ScaleByDpi(6, dpi), rowTop, rxR - metaW, line1B};
                         SelectObject(memDc, labelFont_);
                         SetTextColor(memDc, pal.textPrimary);
                         DrawTextW(memDc,
-                                  app.processName.c_str(),
-                                  static_cast<int>(app.processName.size()),
+                                  appLabel.c_str(),
+                                  static_cast<int>(appLabel.size()),
                                   &nameR,
                                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
@@ -1232,87 +1431,159 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                                   &metaR,
                                   DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-                        std::wstring hostsLine;
-                        for (size_t hi = 0; hi < app.topHosts.size(); ++hi) {
-                            if (hi > 0) {
-                                hostsLine += L", ";
+                        // Separate Recognized vs. Unrecognized domains explicitly for browsers & apps
+                        const std::wstring recJoined   = joinHosts(app.recognizedHosts);
+                        const std::wstring unrecJoined = joinHosts(app.unrecognizedHosts);
+
+                        if (app.category == model::ProcessCategory::Browser ||
+                            (!recJoined.empty() && !unrecJoined.empty())) {
+                            const std::wstring recLine =
+                                L"Recognized (" + std::to_wstring(app.recognizedCount) + L"): " +
+                                (recJoined.empty() ? L"none" : recJoined);
+                            RECT recR{badgeX, line1B, rxR, line2B};
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, recJoined.empty() ? pal.textSecondary : pal.downloadAccent);
+                            DrawTextW(memDc,
+                                      recLine.c_str(),
+                                      static_cast<int>(recLine.size()),
+                                      &recR,
+                                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+                            const std::wstring unrecLine =
+                                L"Unrecognized (" + std::to_wstring(app.unrecognizedCount) + L"): " +
+                                (unrecJoined.empty() ? L"none" : unrecJoined);
+                            RECT unrecR{badgeX, line2B, rxR, rowBottom - ScaleByDpi(1, dpi)};
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, unrecJoined.empty() ? pal.textSecondary : pal.warningAccent);
+                            DrawTextW(memDc,
+                                      unrecLine.c_str(),
+                                      static_cast<int>(unrecLine.size()),
+                                      &unrecR,
+                                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                        } else {
+                            std::wstring hostsLine = !recJoined.empty() ? recJoined : unrecJoined;
+                            if (hostsLine.empty()) {
+                                hostsLine = L"Active socket";
                             }
-                            hostsLine += app.topHosts[hi];
+                            RECT hostR{badgeX, line1B, rxR, line2B};
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, pal.textSecondary);
+                            DrawTextW(memDc,
+                                      hostsLine.c_str(),
+                                      static_cast<int>(hostsLine.size()),
+                                      &hostR,
+                                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
                         }
-                        if (hostsLine.empty()) {
-                            hostsLine = L"Active socket";
-                        }
-                        RECT hostR{badgeX, line1B, rxR, rowBottom - ScaleByDpi(2, dpi)};
-                        SelectObject(memDc, smallFont_);
-                        SetTextColor(memDc, pal.textSecondary);
-                        DrawTextW(memDc,
-                                  hostsLine.c_str(),
-                                  static_cast<int>(hostsLine.size()),
-                                  &hostR,
-                                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
                     }
                 } else {
-                    const int dirW  = ScaleByDpi(34, dpi);
-                    const int appW  = ScaleByDpi(108, dpi);
-                    const int portW = ScaleByDpi(74, dpi);
+                    const int dirW   = ScaleByDpi(32, dpi);
+                    const int appW   = ScaleByDpi(96, dpi);
+                    const int portW  = ScaleByDpi(68, dpi);
+                    const int secH   = ScaleByDpi(kBaseSectionHeaderH, dpi);
 
-                    for (const auto& conn : filteredConns) {
-                        const int rowTop    = ry;
-                        const int rowBottom = ry + rowH;
-                        ry += rowH;
-                        if (rowBottom <= layout.activityListRect.top ||
-                            rowTop >= layout.activityListRect.bottom) {
-                            continue;
+                    std::vector<const model::ConnectionEntry*> recConns;
+                    std::vector<const model::ConnectionEntry*> unrecConns;
+                    for (const auto& c : filteredConns) {
+                        if (c.isHostRecognized) {
+                            recConns.push_back(&c);
+                        } else {
+                            unrecConns.push_back(&c);
+                        }
+                    }
+
+                    auto drawConnSection = [&](const std::wstring&                              title,
+                                               COLORREF                                         hdrCol,
+                                               const std::vector<const model::ConnectionEntry*>& list) {
+                        if (list.empty()) {
+                            return;
+                        }
+                        const int secTop = ry;
+                        const int secBot = ry + secH;
+                        ry += secH;
+                        if (secBot > layout.activityListRect.top && secTop < layout.activityListRect.bottom) {
+                            RECT secR{layout.activityListRect.left + ScaleByDpi(2, dpi),
+                                      secTop,
+                                      layout.activityListRect.left + rowW - ScaleByDpi(2, dpi),
+                                      secBot};
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, hdrCol);
+                            DrawTextW(memDc,
+                                      title.c_str(),
+                                      static_cast<int>(title.size()),
+                                      &secR,
+                                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
                         }
 
-                        const int rxL = layout.activityListRect.left + ScaleByDpi(2, dpi);
-                        const int rxR = layout.activityListRect.left + rowW - ScaleByDpi(2, dpi);
+                        for (const auto* connPtr : list) {
+                            const auto& conn      = *connPtr;
+                            const int   rowTop    = ry;
+                            const int   rowBottom = ry + rowH;
+                            ry += rowH;
+                            if (rowBottom <= layout.activityListRect.top ||
+                                rowTop >= layout.activityListRect.bottom) {
+                                continue;
+                            }
 
-                        const bool     isOut  = (conn.direction == model::NetworkDirection::Outbound);
-                        const wchar_t* dirTxt = isOut ? L"OUT" : L"IN";
-                        RECT           dirR{rxL, rowTop, rxL + dirW, rowBottom};
-                        SelectObject(memDc, smallFont_);
-                        SetTextColor(memDc, isOut ? pal.downloadAccent : pal.uploadAccent);
-                        DrawTextW(memDc, dirTxt, -1, &dirR, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                            const int rxL = layout.activityListRect.left + ScaleByDpi(2, dpi);
+                            const int rxR = layout.activityListRect.left + rowW - ScaleByDpi(2, dpi);
 
-                        RECT appR{dirR.right + ScaleByDpi(4, dpi),
-                                  rowTop,
-                                  dirR.right + ScaleByDpi(4, dpi) + appW,
-                                  rowBottom};
-                        SelectObject(memDc, labelFont_);
-                        SetTextColor(memDc, pal.textPrimary);
-                        DrawTextW(memDc,
-                                  conn.processName.c_str(),
-                                  static_cast<int>(conn.processName.size()),
-                                  &appR,
-                                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                            const bool     isOut  = (conn.direction == model::NetworkDirection::Outbound);
+                            const wchar_t* dirTxt = isOut ? L"OUT" : L"IN";
+                            RECT           dirR{rxL, rowTop, rxL + dirW, rowBottom};
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, isOut ? pal.downloadAccent : pal.uploadAccent);
+                            DrawTextW(memDc, dirTxt, -1, &dirR, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-                        const std::wstring portStr =
-                            telemetry::NetworkActivityMonitor::FormatPortTag(conn.remotePort,
-                                                                             conn.protocol);
-                        RECT portR{rxR - portW, rowTop, rxR, rowBottom};
-                        SelectObject(memDc, smallFont_);
-                        SetTextColor(memDc, pal.textSecondary);
-                        DrawTextW(memDc,
-                                  portStr.c_str(),
-                                  static_cast<int>(portStr.size()),
-                                  &portR,
-                                  DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                            const std::wstring procLabel =
+                                telemetry::NetworkActivityMonitor::FormatBrowserName(conn.processName);
+                            RECT appR{dirR.right + ScaleByDpi(4, dpi),
+                                      rowTop,
+                                      dirR.right + ScaleByDpi(4, dpi) + appW,
+                                      rowBottom};
+                            SelectObject(memDc, labelFont_);
+                            SetTextColor(memDc, pal.textPrimary);
+                            DrawTextW(memDc,
+                                      procLabel.c_str(),
+                                      static_cast<int>(procLabel.size()),
+                                      &appR,
+                                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-                        const std::wstring& hostStr =
-                            !conn.remoteHost.empty() ? conn.remoteHost : conn.remoteIp;
-                        RECT hostR{appR.right + ScaleByDpi(6, dpi),
-                                   rowTop,
-                                   portR.left - ScaleByDpi(4, dpi),
-                                   rowBottom};
-                        SelectObject(memDc, smallFont_);
-                        SetTextColor(memDc, pal.textSecondary);
-                        DrawTextW(memDc,
-                                  hostStr.c_str(),
-                                  static_cast<int>(hostStr.size()),
-                                  &hostR,
-                                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-                    }
+                            const std::wstring portStr =
+                                telemetry::NetworkActivityMonitor::FormatPortTag(conn.remotePort,
+                                                                                 conn.protocol);
+                            RECT portR{rxR - portW, rowTop, rxR, rowBottom};
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, pal.textSecondary);
+                            DrawTextW(memDc,
+                                      portStr.c_str(),
+                                      static_cast<int>(portStr.size()),
+                                      &portR,
+                                      DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+                            const std::wstring& hostStr =
+                                !conn.remoteHost.empty() ? conn.remoteHost : conn.remoteIp;
+                            RECT hostR{appR.right + ScaleByDpi(6, dpi),
+                                       rowTop,
+                                       portR.left - ScaleByDpi(4, dpi),
+                                       rowBottom};
+                            SelectObject(memDc, smallFont_);
+                            SetTextColor(memDc, conn.isHostRecognized ? pal.textPrimary : pal.warningAccent);
+                            DrawTextW(memDc,
+                                      hostStr.c_str(),
+                                      static_cast<int>(hostStr.size()),
+                                      &hostR,
+                                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                        }
+                    };
+
+                    drawConnSection(
+                        L"RECOGNIZED DOMAINS (" + std::to_wstring(recConns.size()) + L")",
+                        pal.downloadAccent,
+                        recConns);
+                    drawConnSection(
+                        L"UNRECOGNIZED / RAW IPs (" + std::to_wstring(unrecConns.size()) + L")",
+                        pal.warningAccent,
+                        unrecConns);
                 }
 
                 if (totalH > listH && listH > 12) {
@@ -1502,21 +1773,33 @@ void FlyoutMenu::ScrollActivityList(int deltaNotches) {
         return;
     }
     const int dpi  = (viewModel_.dpiScale > 0) ? viewModel_.dpiScale : constants::kBaseDpi;
+    const int secH = ScaleByDpi(kBaseSectionHeaderH, dpi);
     const int rowH = ScaleByDpi(
-        (viewModel_.activityView == model::ActivityViewMode::ByApp)
-            ? kBaseActivityAppRowH
-            : kBaseActivityConnRowH,
+        (viewModel_.activityView == model::ActivityViewMode::Domains)
+            ? kBaseActivityDomainRowH
+            : ((viewModel_.activityView == model::ActivityViewMode::ByApp)
+                   ? kBaseActivityAppRowH
+                   : kBaseActivityConnRowH),
         dpi);
-    const size_t count =
-        (viewModel_.activityView == model::ActivityViewMode::ByApp)
-            ? telemetry::NetworkActivityMonitor::AggregateByApp(
-                  viewModel_.activity->connections, viewModel_.activityFilter)
-                  .size()
-            : telemetry::NetworkActivityMonitor::FilterConnections(
-                  viewModel_.activity->connections, viewModel_.activityFilter)
-                  .size();
+    size_t count     = 0;
+    int    extraSecH = 0;
+    if (viewModel_.activityView == model::ActivityViewMode::Domains) {
+        count     = telemetry::NetworkActivityMonitor::AggregateByDomain(
+                        viewModel_.activity->connections, viewModel_.activityFilter)
+                        .size();
+        extraSecH = 2 * secH;
+    } else if (viewModel_.activityView == model::ActivityViewMode::ByApp) {
+        count = telemetry::NetworkActivityMonitor::AggregateByApp(
+                    viewModel_.activity->connections, viewModel_.activityFilter)
+                    .size();
+    } else {
+        count     = telemetry::NetworkActivityMonitor::FilterConnections(
+                        viewModel_.activity->connections, viewModel_.activityFilter)
+                        .size();
+        extraSecH = 2 * secH;
+    }
     const int listH   = layout_.activityListRect.bottom - layout_.activityListRect.top;
-    const int totalH  = static_cast<int>(count) * rowH;
+    const int totalH  = static_cast<int>(count) * rowH + extraSecH;
     const int maxScrl = std::max(0, totalH - std::max(1, listH));
 
     viewModel_.activityScroll =
@@ -1596,6 +1879,12 @@ LRESULT FlyoutMenu::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
             const int             y   = static_cast<short>(HIWORD(lParam));
             const FlyoutHitResult hit = HitTest(x, y, viewModel_.activeTab, layout_);
 
+            if (hit.action == FlyoutAction::ActivityViewDomains) {
+                viewModel_.activityView   = model::ActivityViewMode::Domains;
+                viewModel_.activityScroll = 0;
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (hit.action == FlyoutAction::ActivityViewByApp) {
                 viewModel_.activityView   = model::ActivityViewMode::ByApp;
                 viewModel_.activityScroll = 0;
@@ -1608,14 +1897,20 @@ LRESULT FlyoutMenu::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
+            if (hit.action == FlyoutAction::ActivityFilterBrowsers) {
+                viewModel_.activityFilter = model::ActivityFilter::BrowserDomains;
+                viewModel_.activityScroll = 0;
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (hit.action == FlyoutAction::ActivityFilterAll) {
                 viewModel_.activityFilter = model::ActivityFilter::All;
                 viewModel_.activityScroll = 0;
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
-            if (hit.action == FlyoutAction::ActivityFilterBrowsers) {
-                viewModel_.activityFilter = model::ActivityFilter::Browsers;
+            if (hit.action == FlyoutAction::ActivityFilterApps) {
+                viewModel_.activityFilter = model::ActivityFilter::Apps;
                 viewModel_.activityScroll = 0;
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;

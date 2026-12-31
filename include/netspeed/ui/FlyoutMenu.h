@@ -23,10 +23,12 @@ enum class FlyoutAction {
     VisBoth,
     VisDownloadOnly,
     VisUploadOnly,
+    ActivityViewDomains,
     ActivityViewByApp,
     ActivityViewConnections,
-    ActivityFilterAll,
     ActivityFilterBrowsers,
+    ActivityFilterAll,
+    ActivityFilterApps,
     ActivityFilterBackground,
     ResetStats,
     ClearHostCache,
@@ -87,14 +89,16 @@ struct FlyoutLayout {
     RECT uploadCard           = {0, 0, 0, 0};
     RECT graphCard            = {0, 0, 0, 0};
     RECT graphPlotRect        = {0, 0, 0, 0};
-    RECT activityCard         = {0, 0, 0, 0};
-    RECT activityHeaderRect   = {0, 0, 0, 0};
-    RECT activityViewAppBtn   = {0, 0, 0, 0};
-    RECT activityViewConnsBtn = {0, 0, 0, 0};
-    RECT activityFilterAllBtn = {0, 0, 0, 0};
-    RECT activityFilterWebBtn = {0, 0, 0, 0};
-    RECT activityFilterBgBtn  = {0, 0, 0, 0};
-    RECT activityListRect     = {0, 0, 0, 0};
+    RECT activityCard          = {0, 0, 0, 0};
+    RECT activityHeaderRect    = {0, 0, 0, 0};
+    RECT activityViewDomBtn    = {0, 0, 0, 0};
+    RECT activityViewAppBtn    = {0, 0, 0, 0};
+    RECT activityViewConnsBtn  = {0, 0, 0, 0};
+    RECT activityFilterWebBtn  = {0, 0, 0, 0};
+    RECT activityFilterAllBtn  = {0, 0, 0, 0};
+    RECT activityFilterAppsBtn = {0, 0, 0, 0};
+    RECT activityFilterBgBtn   = {0, 0, 0, 0};
+    RECT activityListRect      = {0, 0, 0, 0};
 
     // Settings tab cards, labels & controls
     RECT settingsPlacementCard = {0, 0, 0, 0};
@@ -131,8 +135,8 @@ struct FlyoutViewModel {
     model::ConnectionStatus               connectionStatus = model::ConnectionStatus::Online;
     model::SystemTheme                    theme            = model::SystemTheme::Dark;
     int                                   dpiScale        = constants::kBaseDpi;
-    model::ActivityViewMode               activityView    = model::ActivityViewMode::ByApp;
-    model::ActivityFilter                 activityFilter  = model::ActivityFilter::All;
+    model::ActivityViewMode               activityView     = model::ActivityViewMode::Domains;
+    model::ActivityFilter                 activityFilter   = model::ActivityFilter::BrowserDomains;
     int                                   activityScroll  = 0;
     FlyoutHitResult                       hovered{};
 };

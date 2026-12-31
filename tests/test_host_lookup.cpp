@@ -124,6 +124,29 @@ void TestPriorityAndCollisionProtection() {
     store.RecordBrowserTab(L"198.51.100.42", L"RandomSite", now);
     ExpectTrue(store.Resolve(L"198.51.100.42") == L"api.example.com",
                "HostLookup_LocalDnsBeatsBrowserTab");
+
+    // ResolveDetailed classification: Recognized vs. Unrecognized
+    const auto dLocal = store.ResolveDetailed(L"198.51.100.42");
+    ExpectTrue(dLocal.isRecognized && dLocal.displayName == L"api.example.com",
+               "HostLookup_DetailedLocalDnsIsRecognized");
+
+    store.RecordBrowserTab(L"198.51.100.55", L"YouTube", now);
+    const auto dTab = store.ResolveDetailed(L"198.51.100.55");
+    ExpectTrue(dTab.isRecognized && dTab.displayName == L"YouTube",
+               "HostLookup_DetailedBrowserTabIsRecognized");
+
+    store.RecordReverseDns(L"140.82.113.4", L"lb-140-82-113-4-iad.github.com.", now);
+    const auto dGithub = store.ResolveDetailed(L"140.82.113.4");
+    ExpectTrue(dGithub.isRecognized && dGithub.displayName == L"github.com",
+               "HostLookup_DetailedSpecificPtrIsRecognized");
+
+    const auto dCdn = store.ResolveDetailed(L"104.18.32.7");
+    ExpectTrue(!dCdn.isRecognized && dCdn.displayName == L"104.18.32.7 (Cloudflare CDN)",
+               "HostLookup_DetailedGenericCdnIsUnrecognized");
+
+    const auto dRaw = store.ResolveDetailed(L"203.0.113.99");
+    ExpectTrue(!dRaw.isRecognized && dRaw.displayName == L"203.0.113.99",
+               "HostLookup_DetailedRawIpIsUnrecognized");
 }
 
 void TestDiskPersistenceAndLruCap() {
