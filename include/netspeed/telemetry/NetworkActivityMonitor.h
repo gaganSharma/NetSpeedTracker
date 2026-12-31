@@ -55,6 +55,8 @@ public:
 
     static std::wstring FormatPortTag(uint16_t port, model::NetworkProtocol protocol);
 
+    static std::wstring FormatBrowserName(const std::wstring& exeName);
+
     static std::vector<model::ConnectionEntry> FilterConnections(
         const std::vector<model::ConnectionEntry>& connections,
         model::ActivityFilter                      filter);
@@ -63,15 +65,19 @@ public:
         const std::vector<model::ConnectionEntry>& connections,
         model::ActivityFilter                      filter);
 
+    static std::vector<model::DomainActivityEntry> AggregateByDomain(
+        const std::vector<model::ConnectionEntry>& connections,
+        model::ActivityFilter                      filter);
+
 private:
-    void EnsureWorkerStarted();
-    void ReverseDnsWorkerLoop();
-    void RefreshLocalDnsCache(uint64_t nowMs, uint64_t nowEpoch);
-    void RefreshVisibleWindowPids();
-    bool QueryForegroundBrowserTab(std::wstring& outBrowserExeLower, std::wstring& outSiteLabel);
-    std::wstring ResolveProcessName(uint32_t pid);
-    std::wstring ResolveRemoteHost(const std::wstring& ip, uint64_t nowEpoch);
-    void EnqueueReverseDns(const std::wstring& ip);
+    void           EnsureWorkerStarted();
+    void           ReverseDnsWorkerLoop();
+    void           RefreshLocalDnsCache(uint64_t nowMs, uint64_t nowEpoch);
+    void           RefreshVisibleWindowPids();
+    bool           QueryForegroundBrowserTab(std::wstring& outBrowserExeLower, std::wstring& outSiteLabel);
+    std::wstring   ResolveProcessName(uint32_t pid);
+    HostResolution ResolveRemoteHost(const std::wstring& ip, uint64_t nowEpoch);
+    void           EnqueueReverseDns(const std::wstring& ip);
 
     void CollectTcp4(std::vector<model::ConnectionEntry>& out, uint64_t nowEpoch);
     void CollectTcp6(std::vector<model::ConnectionEntry>& out, uint64_t nowEpoch);

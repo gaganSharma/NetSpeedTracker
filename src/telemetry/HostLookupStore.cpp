@@ -425,6 +425,84 @@ std::wstring HostLookupStore::Resolve(const std::wstring& ip) const {
     return provider.empty() ? ip : provider;
 }
 
+bool HostLookupStore::IsGenericInfrastructureLabel(const std::wstring& label) noexcept {
+    if (label.empty()) {
+        return true;
+    }
+    static constexpr const wchar_t* kGenericLabels[] = {
+        L"Cloudflare CDN",
+        L"AWS CloudFront",
+        L"AWS Cloud",
+        L"Akamai CDN",
+        L"Fastly CDN",
+        L"Microsoft / Azure",
+        L"Google (1e100.net)",
+        L"Google",
+        L"Meta / Facebook",
+        L"Discord / Cloudflare"};
+    for (const wchar_t* g : kGenericLabels) {
+        if (label == g) {
+            return true;
+        }
+    }
+    return false;
+}
+
+HostResolution HostLookupStore::ResolveDetailed(const std::wstring& ip) const {
+    if (ip.empty()) {
+        return {};
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto                        it = entries_.find(ip);
+        if (it != entries_.end()) {
+            return ResolveEntryDetailed(it->second);
+        }
+    }
+
+    const std::wstring provider = InferProviderFromIp(ip);
+    if (!provider.empty()) {
+        // Generic CIDR provider without exact DNS or learned site -> unrecognized domain
+        return {ip + L" (" + provider + L")", HostSource::Unknown, false};
+    }
+    return {ip, HostSource::Unknown, false};
+}
+
+HostResolution HostLookupStore::ResolveEntryDetailed(const HostLookupEntry& e) {
+    // 1. Exact local DNS domain -> Recognized (highest confidence)
+    if (!e.exactDomain.empty()) {
+        return {e.exactDomain, HostSource::LocalDns, true};
+    }
+
+    // 2. Learned foreground browser-tab site label (when not a shared multi-site CDN) -> Recognized
+    if (!e.isSharedCdn && !e.tabLabels.empty()) {
+        std::wstring joined = e.tabLabels[0];
+        if (e.tabLabels.size() >= 2) {
+            joined += L", " + e.tabLabels[1];
+        }
+        return {joined, HostSource::BrowserTab, true};
+    }
+
+    // 3. Cleaned reverse-DNS hostname: specific domain -> Recognized; generic CDN/cloud -> Unrecognized
+    if (!e.reverseDns.empty()) {
+        const std::wstring cleaned = CleanReverseDnsHostname(e.reverseDns);
+        if (!cleaned.empty()) {
+            if (!e.isSharedCdn && !IsGenericInfrastructureLabel(cleaned) && cleaned != e.ip) {
+                return {cleaned, HostSource::ReverseDns, true};
+            }
+            return {e.ip + L" (" + cleaned + L")", HostSource::ReverseDns, false};
+        }
+    }
+
+    // 4. Generic IPv4 CIDR provider or raw IP -> Unrecognized
+    const std::wstring provider = InferProviderFromIp(e.ip);
+    if (!provider.empty()) {
+        return {e.ip + L" (" + provider + L")", HostSource::Unknown, false};
+    }
+    return {e.ip, HostSource::Unknown, false};
+}
+
 bool HostLookupStore::NeedsReverseDns(const std::wstring& ip,
                                       uint64_t            nowEpoch,
                                       uint64_t            ttlSeconds) const {

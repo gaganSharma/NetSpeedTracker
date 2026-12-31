@@ -17,6 +17,12 @@ enum class HostSource : uint8_t {
     LocalDns   = 3  // Exact domain from Windows local DNS cache (highest confidence)
 };
 
+struct HostResolution {
+    std::wstring displayName;
+    HostSource   source       = HostSource::Unknown;
+    bool         isRecognized = false; // True for exact DNS, learned site tab, or specific non-CDN domain
+};
+
 struct HostLookupEntry {
     std::wstring              ip;
     std::wstring              exactDomain;
@@ -56,21 +62,24 @@ public:
     void RecordReverseDns(const std::wstring& ip, const std::wstring& ptrHost, uint64_t nowEpoch);
 
     // Lookup & diagnostics
-    std::wstring Resolve(const std::wstring& ip) const;
-    bool         NeedsReverseDns(const std::wstring& ip, uint64_t nowEpoch, uint64_t ttlSeconds = 300) const;
-    size_t       EntryCount() const noexcept;
+    std::wstring   Resolve(const std::wstring& ip) const;
+    HostResolution ResolveDetailed(const std::wstring& ip) const;
+    bool           NeedsReverseDns(const std::wstring& ip, uint64_t nowEpoch, uint64_t ttlSeconds = 300) const;
+    size_t         EntryCount() const noexcept;
     const std::wstring& FilePath() const noexcept;
 
     // Pure helpers (100% unit-testable without live OS windows/sockets):
     static std::wstring ExtractSiteLabelFromBrowserTitle(const std::wstring& windowTitle);
     static std::wstring CleanReverseDnsHostname(const std::wstring& ptrHost);
     static std::wstring InferProviderFromIp(const std::wstring& ip);
+    static bool         IsGenericInfrastructureLabel(const std::wstring& label) noexcept;
     static std::wstring DefaultStoragePath();
     static uint64_t     CurrentUnixSeconds() noexcept;
 
 private:
-    void PruneLocked(uint64_t nowEpoch);
-    static std::wstring ResolveEntry(const HostLookupEntry& entry);
+    void                  PruneLocked(uint64_t nowEpoch);
+    static std::wstring   ResolveEntry(const HostLookupEntry& entry);
+    static HostResolution ResolveEntryDetailed(const HostLookupEntry& entry);
 
     std::wstring                                    filePath_;
     mutable std::mutex                              mutex_{};
