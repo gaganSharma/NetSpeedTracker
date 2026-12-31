@@ -454,9 +454,10 @@ ui::FlyoutViewModel AppController::BuildFlyoutViewModel() const noexcept {
     vm.activeTab       = config_.lastActiveTab;
     vm.dashboardMode   = config_.dashboardMode;
     vm.displayMode     = ResolveEffectiveMode(windowState_);
-    vm.speedUnit       = config_.speedUnit;
-    vm.speedVisibility = config_.speedVisibility;
-    vm.theme           = displayContext_.systemTheme;
+    vm.speedUnit        = config_.speedUnit;
+    vm.speedVisibility  = config_.speedVisibility;
+    vm.connectionStatus = telemetryEngine_.GetLatestSnapshot().connectionStatus;
+    vm.theme            = displayContext_.systemTheme;
     vm.dpiScale        = displayContext_.dpiScale;
     return vm;
 }

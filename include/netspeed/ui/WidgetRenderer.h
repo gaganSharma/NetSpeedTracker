@@ -13,6 +13,8 @@ struct ThemePalette {
     COLORREF uploadColor        = RGB(196, 196, 196);
     COLORREF downloadArrowColor = RGB(120, 210, 255);
     COLORREF uploadArrowColor   = RGB(140, 225, 165);
+    COLORREF offlineColor       = RGB(255, 118, 118);
+    COLORREF warningColor       = RGB(255, 196, 92);
     COLORREF borderColor        = RGB(72, 72, 72);
 };
 

@@ -667,6 +667,7 @@ FlyoutPalette FlyoutMenu::GetPaletteForTheme(model::SystemTheme theme) noexcept 
         p.buttonActive      = RGB(0, 103, 192);
         p.buttonActiveTx    = RGB(255, 255, 255);
         p.dangerHover       = RGB(196, 43, 28);
+        p.warningAccent     = RGB(178, 108, 0);
         p.gridLine          = RGB(230, 230, 230);
     }
     return p;
@@ -843,11 +844,23 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
         SelectObject(memDc, smallFont_);
-        SetTextColor(memDc, pal.textSecondary);
+        const bool isOffline   = (viewModel.connectionStatus == model::ConnectionStatus::Offline);
+        const bool isLocalOnly = (viewModel.connectionStatus == model::ConnectionStatus::LocalOnly);
+        const std::wstring statusTag =
+            isOffline ? L"\x25CF Offline"
+                      : (isLocalOnly ? L"\x25CF No Internet" : L"\x25CF Online");
+        const COLORREF statusCol =
+            isOffline ? pal.dangerHover : (isLocalOnly ? pal.warningAccent : pal.uploadAccent);
+
         const std::wstring rightMeta =
             (effectiveTab == model::DashboardTab::Network)
-                ? (L"Uptime " + Utf8ToWide(cli::DashboardStats::FormatUptime(stats.UptimeSeconds())))
+                ? (statusTag + L"  \x00B7  " +
+                   Utf8ToWide(cli::DashboardStats::FormatUptime(stats.UptimeSeconds())))
                 : L"Network & Widget";
+        SetTextColor(memDc,
+                     (effectiveTab == model::DashboardTab::Network && (isOffline || isLocalOnly))
+                         ? statusCol
+                         : pal.textSecondary);
         RECT mainMetaRect = layout.headerRect;
         DrawTextW(memDc,
                   rightMeta.c_str(),
@@ -864,13 +877,20 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
         SelectObject(memDc, smallFont_);
-        SetTextColor(memDc, pal.textSecondary);
-        const std::wstring uptimeW =
-            Utf8ToWide(cli::DashboardStats::FormatUptime(stats.UptimeSeconds()));
+        const bool isOffline   = (viewModel.connectionStatus == model::ConnectionStatus::Offline);
+        const bool isLocalOnly = (viewModel.connectionStatus == model::ConnectionStatus::LocalOnly);
+        const std::wstring rightTxt =
+            isOffline
+                ? L"\x25CF Offline"
+                : (isLocalOnly ? L"\x25CF No Net"
+                               : Utf8ToWide(cli::DashboardStats::FormatUptime(stats.UptimeSeconds())));
+        SetTextColor(memDc,
+                     isOffline ? pal.dangerHover
+                               : (isLocalOnly ? pal.warningAccent : pal.textSecondary));
         RECT rightRect = layout.headerRect;
         DrawTextW(memDc,
-                  uptimeW.c_str(),
-                  static_cast<int>(uptimeW.size()),
+                  rightTxt.c_str(),
+                  static_cast<int>(rightTxt.size()),
                   &rightRect,
                   DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
@@ -1078,7 +1098,16 @@ bool FlyoutMenu::PaintToDc(HDC                    targetDc,
             SelectObject(memDc, oldActPen);
             DeleteObject(actDivPen);
 
-            if (itemCount == 0) {
+            if (viewModel.connectionStatus == model::ConnectionStatus::Offline) {
+                SelectObject(memDc, labelFont_);
+                SetTextColor(memDc, pal.dangerHover);
+                RECT emptyR = layout.activityListRect;
+                DrawTextW(memDc,
+                          L"\x25CF Offline \x2014 Internet connection disconnected",
+                          -1,
+                          &emptyR,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            } else if (itemCount == 0) {
                 SelectObject(memDc, smallFont_);
                 SetTextColor(memDc, pal.textSecondary);
                 RECT emptyR = layout.activityListRect;
