@@ -145,14 +145,16 @@ enum class ProcessCategory : uint8_t {
 };
 
 enum class ActivityViewMode : uint8_t {
-    ByApp       = 0,
-    Connections = 1
+    Domains     = 0, // Default: Prioritized operated domains (Recognized vs. Unrecognized) with browser badge
+    ByApp       = 1,
+    Connections = 2
 };
 
 enum class ActivityFilter : uint8_t {
-    All        = 0,
-    Browsers   = 1,
-    Background = 2
+    BrowserDomains = 0, // Default: Prioritized browser-operated domains only
+    All            = 1,
+    Apps           = 2,
+    Background     = 3
 };
 
 struct ConnectionEntry {

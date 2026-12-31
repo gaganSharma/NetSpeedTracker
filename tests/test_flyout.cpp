@@ -115,10 +115,19 @@ void TestFlyoutLayoutAndHitTest() {
         ExpectTrue(FlyoutMenu::HitTest(c.x, c.y, DashboardTab::Network, appNet).action == expected,
                    name);
     };
+    // Default FlyoutViewModel uses Prioritized Browser Domains view + BrowserDomains filter
+    netspeed::ui::FlyoutViewModel defaultVm{};
+    ExpectTrue(defaultVm.activityView == netspeed::model::ActivityViewMode::Domains,
+               "Flyout_DefaultActivityViewIsDomains");
+    ExpectTrue(defaultVm.activityFilter == netspeed::model::ActivityFilter::BrowserDomains,
+               "Flyout_DefaultActivityFilterIsBrowserDomains");
+
+    checkActBtn(appNet.activityViewDomBtn, FlyoutAction::ActivityViewDomains, "AppWindow_HitTestActivityDomains");
     checkActBtn(appNet.activityViewAppBtn, FlyoutAction::ActivityViewByApp, "AppWindow_HitTestActivityByApp");
     checkActBtn(appNet.activityViewConnsBtn, FlyoutAction::ActivityViewConnections, "AppWindow_HitTestActivityConns");
+    checkActBtn(appNet.activityFilterWebBtn, FlyoutAction::ActivityFilterBrowsers, "AppWindow_HitTestActivityFilterBrowsers");
     checkActBtn(appNet.activityFilterAllBtn, FlyoutAction::ActivityFilterAll, "AppWindow_HitTestActivityFilterAll");
-    checkActBtn(appNet.activityFilterWebBtn, FlyoutAction::ActivityFilterBrowsers, "AppWindow_HitTestActivityFilterWeb");
+    checkActBtn(appNet.activityFilterAppsBtn, FlyoutAction::ActivityFilterApps, "AppWindow_HitTestActivityFilterApps");
     checkActBtn(appNet.activityFilterBgBtn, FlyoutAction::ActivityFilterBackground, "AppWindow_HitTestActivityFilterBg");
 
     ExpectTrue(appNet.sidebarRect.right < appNet.contentRect.left,
@@ -247,16 +256,37 @@ void TestFlyoutDibRendering() {
         443,
         0.0,
         0.0,
-        true});
+        true,
+        true,
+        3});
+    mockAct.connections.push_back(netspeed::model::ConnectionEntry{
+        101,
+        L"msedge.exe",
+        netspeed::model::ProcessCategory::Browser,
+        netspeed::model::NetworkProtocol::Tcp,
+        netspeed::model::NetworkDirection::Outbound,
+        L"104.18.32.7",
+        L"104.18.32.7 (Cloudflare CDN)",
+        51235,
+        443,
+        0.0,
+        0.0,
+        false,
+        false,
+        0});
 
-    vm.activity      = &mockAct;
-    vm.dashboardMode = netspeed::model::DashboardMode::AppWindow;
-    vm.activeTab     = DashboardTab::Network;
-    vm.activityView  = netspeed::model::ActivityViewMode::ByApp;
-    vm.theme         = SystemTheme::Dark;
-    ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcDarkNetwork");
+    vm.activity       = &mockAct;
+    vm.dashboardMode  = netspeed::model::DashboardMode::AppWindow;
+    vm.activeTab      = DashboardTab::Network;
+    vm.activityView   = netspeed::model::ActivityViewMode::Domains;
+    vm.activityFilter = netspeed::model::ActivityFilter::BrowserDomains;
+    vm.theme          = SystemTheme::Dark;
+    ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcDarkDomainsDefault");
     ExpectTrue(pixelAt(0, 0) == darkPal.sidebarBackground, "AppWindow_DrawsDarkSidebarSurface");
     ExpectTrue(pixelAt(size.width - 2, 2) == darkPal.background, "AppWindow_DrawsDarkMainSurface");
+
+    vm.activityView = netspeed::model::ActivityViewMode::ByApp;
+    ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcDarkNetwork");
 
     vm.activityView = netspeed::model::ActivityViewMode::Connections;
     ExpectTrue(flyout.PaintToDc(dc, size.width, size.height, vm), "AppWindow_PaintToDcConnectionsView");

@@ -1,7 +1,7 @@
 {
   "name": "netspeed-taskbar",
   "displayName": "NetSpeedTaskbar",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Zero-dependency native C++17 Win32 taskbar network speed monitor with minimalist Network Flyout & Sidebar Application Window dashboards, Settings & widget speed visibility controls, live per-app/per-connection Network Activity Monitor with custom IP-to-website lookup table, and ANSI CLI command center.",
   "author": "Gagan Sharma",
   "copyright": "Copyright (C) 2026 Gagan Sharma",
@@ -63,7 +63,7 @@
   },
   "testing": {
     "suites": 9,
-    "assertions": 339,
+    "assertions": 377,
     "runner": "netspeed_tests.exe"
   },
   "versioning": {

@@ -169,21 +169,28 @@ void TestFilteringAndAggregation() {
     ExpectEqInt(static_cast<int>(allApps[0].unrecognizedHosts.size()), 1, "NetAct_AggregateChromeUnrecognizedCount");
     ExpectTrue(allApps[0].hasRecentActivity, "NetAct_AggregateChromeRecentFlag");
 
-    // AggregateByDomain prioritizes Recognized browser domains before Unrecognized IPs with browser name
-    const auto domains = NetworkActivityMonitor::AggregateByDomain(conns, ActivityFilter::Browsers);
-    ExpectTrue(domains.size() >= 3, "NetAct_AggregateByDomainHasEntries");
+    // AggregateByDomain with default BrowserDomains filter strictly includes browsers & prioritizes recognized domains
+    const auto domains =
+        NetworkActivityMonitor::AggregateByDomain(conns, ActivityFilter::BrowserDomains);
+    ExpectEqInt(static_cast<int>(domains.size()), 3, "NetAct_AggregateByDomainBrowserOnlyCount");
     ExpectTrue(domains[0].isRecognized && domains[0].domain == L"youtube.com" &&
                    domains[0].browserName == L"Chrome",
                "NetAct_AggregateByDomainPrioritizesActiveRecognizedBrowserDomain");
-    ExpectTrue(!domains.back().isRecognized, "NetAct_AggregateByDomainPlacesUnrecognizedAfterRecognized");
+    ExpectTrue(!domains.back().isRecognized && domains.back().browserName == L"Chrome",
+               "NetAct_AggregateByDomainPlacesUnrecognizedAfterRecognized");
 
     const auto bgConns = NetworkActivityMonitor::FilterConnections(conns, ActivityFilter::Background);
     ExpectEqInt(static_cast<int>(bgConns.size()), 1, "NetAct_FilterBackgroundOnlyOneDrive");
     ExpectTrue(bgConns[0].processName == L"OneDrive.exe", "NetAct_FilterBackgroundMatchName");
 
-    const auto webConns = NetworkActivityMonitor::FilterConnections(conns, ActivityFilter::Browsers);
-    // 3 chrome + 1 OneDrive on port 443 (HTTPS web traffic)
-    ExpectEqInt(static_cast<int>(webConns.size()), 4, "NetAct_FilterWebMatchesBrowserAndHttps");
+    const auto appConns = NetworkActivityMonitor::FilterConnections(conns, ActivityFilter::Apps);
+    ExpectEqInt(static_cast<int>(appConns.size()), 1, "NetAct_FilterAppsOnlyCode");
+    ExpectTrue(appConns[0].processName == L"Code.exe", "NetAct_FilterAppsMatchName");
+
+    const auto browserConns =
+        NetworkActivityMonitor::FilterConnections(conns, ActivityFilter::BrowserDomains);
+    // Strictly browser processes only (excludes OneDrive even on port 443)
+    ExpectEqInt(static_cast<int>(browserConns.size()), 3, "NetAct_FilterBrowserDomainsStrictlyBrowsers");
 }
 
 void TestLivePollSmoke() {

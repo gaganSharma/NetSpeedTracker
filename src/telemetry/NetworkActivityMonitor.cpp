@@ -746,9 +746,11 @@ std::vector<model::ConnectionEntry> NetworkActivityMonitor::FilterConnections(
     std::vector<model::ConnectionEntry> filtered;
     filtered.reserve(connections.size());
     for (const auto& c : connections) {
-        if (filter == model::ActivityFilter::Browsers &&
-            (c.category == model::ProcessCategory::Browser || c.remotePort == 443 ||
-             c.remotePort == 80)) {
+        if (filter == model::ActivityFilter::BrowserDomains &&
+            c.category == model::ProcessCategory::Browser) {
+            filtered.push_back(c);
+        } else if (filter == model::ActivityFilter::Apps &&
+                   c.category == model::ProcessCategory::App) {
             filtered.push_back(c);
         } else if (filter == model::ActivityFilter::Background &&
                    c.category == model::ProcessCategory::Background) {
