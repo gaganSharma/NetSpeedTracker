@@ -101,20 +101,30 @@ struct AdapterReading {
     uint64_t outOctets       = 0;
 };
 
+// Internet / network link connectivity status
+enum class ConnectionStatus : uint8_t {
+    Online    = 0, // Active physical NIC + default route + internet connectivity
+    LocalOnly = 1, // Connected to local network / router, no upstream internet (Windows NCSI)
+    Offline   = 2  // No active hardware NIC or no default route (disconnected / airplane mode)
+};
+
 // Aggregated 1 Hz telemetry snapshot (ERD: TELEMETRY_SNAPSHOT)
 struct TelemetrySnapshot {
-    uint64_t tickTimestampMs = 0;
-    uint64_t totalInOctets   = 0;
-    uint64_t totalOutOctets  = 0;
-    double   downloadBps     = 0.0; // Bytes/sec
-    double   uploadBps       = 0.0; // Bytes/sec
-    bool     isValidDelta    = false;
+    uint64_t         tickTimestampMs    = 0;
+    uint64_t         totalInOctets      = 0;
+    uint64_t         totalOutOctets     = 0;
+    double           downloadBps        = 0.0; // Bytes/sec
+    double           uploadBps          = 0.0; // Bytes/sec
+    size_t           activeAdapterCount = 0;
+    ConnectionStatus connectionStatus   = ConnectionStatus::Online;
+    bool             isValidDelta       = false;
 };
 
 // Formatted display strings ready for rendering
 struct FormattedSpeeds {
-    std::wstring downloadText;
-    std::wstring uploadText;
+    std::wstring     downloadText;
+    std::wstring     uploadText;
+    ConnectionStatus connectionStatus = ConnectionStatus::Online;
 };
 
 // Per-connection / per-app live network activity monitoring models (Window Mode)

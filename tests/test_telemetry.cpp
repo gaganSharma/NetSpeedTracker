@@ -105,6 +105,23 @@ void TestAdapterFiltering() {
         MakeAdapterRow(IF_TYPE_ETHERNET_CSMACD, IfOperStatusUp, FALSE, FALSE);
     ExpectFalse(TelemetryEngine::IsQualifyingAdapter(virtualNic),
                 "IsQualifyingAdapter_ExcludesNonHardwareAdapter");
+
+    auto mediaDisconnected              = MakeAdapterRow(IF_TYPE_IEEE80211, IfOperStatusUp, TRUE, FALSE);
+    mediaDisconnected.MediaConnectState = MediaConnectStateDisconnected;
+    ExpectFalse(TelemetryEngine::IsQualifyingAdapter(mediaDisconnected),
+                "IsQualifyingAdapter_ExcludesMediaDisconnected");
+
+    using netspeed::model::ConnectionStatus;
+    ExpectTrue(TelemetryEngine::EvaluateConnectivity(0, true, 1) == ConnectionStatus::Offline,
+               "EvaluateConnectivity_ZeroAdaptersIsOffline");
+    ExpectTrue(TelemetryEngine::EvaluateConnectivity(1, false, 1) == ConnectionStatus::Offline,
+               "EvaluateConnectivity_NoDefaultRouteIsOffline");
+    ExpectTrue(TelemetryEngine::EvaluateConnectivity(1, true, 0) == ConnectionStatus::LocalOnly,
+               "EvaluateConnectivity_NcsiNoInternetIsLocalOnly");
+    ExpectTrue(TelemetryEngine::EvaluateConnectivity(1, true, 1) == ConnectionStatus::Online,
+               "EvaluateConnectivity_NcsiInternetIsOnline");
+    ExpectTrue(TelemetryEngine::EvaluateConnectivity(1, true, -1) == ConnectionStatus::Online,
+               "EvaluateConnectivity_NcsiUnavailableFallsBackOnline");
 }
 
 void TestClampedRate() {
@@ -217,6 +234,24 @@ void TestIngestSampleStateMachine() {
         });
     ExpectFalse(s8.isValidDelta, "IngestSample_AfterResetRebaselines");
     ExpectNear(s8.downloadBps, 0.0, 1e-6, "IngestSample_AfterResetZeroDownload");
+
+    // Empty adapter sample marks snapshot Offline and resets baseline cleanly
+    const auto& sOffline = engine.IngestSample(16000, {});
+    ExpectTrue(sOffline.connectionStatus == netspeed::model::ConnectionStatus::Offline,
+               "IngestSample_EmptyAdaptersMarksOffline");
+    ExpectFalse(sOffline.isValidDelta, "IngestSample_OfflineInvalidDelta");
+    ExpectNear(sOffline.downloadBps, 0.0, 1e-6, "IngestSample_OfflineZeroDownload");
+
+    // Reconnecting after Offline re-baselines on first online tick without spiking
+    const auto& sReconnect = engine.IngestSample(
+        17000,
+        {
+            AdapterReading{17000, 101, 99'000'000, 12'000'000},
+        },
+        netspeed::model::ConnectionStatus::Online);
+    ExpectTrue(sReconnect.connectionStatus == netspeed::model::ConnectionStatus::Online,
+               "IngestSample_ReconnectRestoresOnline");
+    ExpectFalse(sReconnect.isValidDelta, "IngestSample_ReconnectRebaselinesWithoutSpike");
 }
 
 void TestSpeedFormatting() {
@@ -269,6 +304,18 @@ void TestSpeedFormatting() {
     const auto formatted = TelemetryEngine::FormatSnapshot(snap, SpeedUnit::BytesPerSec);
     ExpectEqual(formatted.downloadText, L"\x2193 1.5 KB/s", "FormatSnapshot_DownloadRow");
     ExpectEqual(formatted.uploadText, L"\x2191 512 B/s", "FormatSnapshot_UploadRow");
+
+    TelemetrySnapshot offlineSnap{};
+    offlineSnap.connectionStatus = netspeed::model::ConnectionStatus::Offline;
+    const auto offFmt            = TelemetryEngine::FormatSnapshot(offlineSnap, SpeedUnit::BytesPerSec);
+    ExpectEqual(offFmt.downloadText, L"\x00D7 Offline", "FormatSnapshot_OfflineDownloadLabel");
+    ExpectEqual(offFmt.uploadText, L"\x00D7 No Net", "FormatSnapshot_OfflineUploadLabel");
+
+    TelemetrySnapshot localSnap{};
+    localSnap.connectionStatus = netspeed::model::ConnectionStatus::LocalOnly;
+    const auto locFmt          = TelemetryEngine::FormatSnapshot(localSnap, SpeedUnit::BytesPerSec);
+    ExpectEqual(locFmt.downloadText, L"! No Net", "FormatSnapshot_LocalOnlyDownloadLabel");
+    ExpectEqual(locFmt.uploadText, L"LAN Only", "FormatSnapshot_LocalOnlyUploadLabel");
 }
 
 void TestLiveWin32Smoke() {

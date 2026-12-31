@@ -21,8 +21,9 @@ public:
     // Pure state-machine entry point used by Update() and deterministic unit tests.
     // Aggregates per-LUID octet deltas against the previous tick and updates the snapshot ring.
     const model::TelemetrySnapshot& IngestSample(
-        uint64_t                                   tickTimestampMs,
-        const std::vector<model::AdapterReading>&  readings);
+        uint64_t                                  tickTimestampMs,
+        const std::vector<model::AdapterReading>& readings,
+        model::ConnectionStatus                   connectionStatus = model::ConnectionStatus::Online);
 
     // Returns the most recently computed snapshot.
     const model::TelemetrySnapshot& GetLatestSnapshot() const noexcept;
@@ -32,8 +33,14 @@ public:
 
     // Evaluates whether a MIB_IF_ROW2 represents an active physical hardware NIC
     // (HardwareInterface == TRUE, FilterInterface == FALSE, OperStatus Up,
-    // excluding loopback and tunnel/VPN interfaces).
+    // MediaConnectState != Disconnected, excluding loopback and tunnel/VPN interfaces).
     static bool IsQualifyingAdapter(const MIB_IF_ROW2& row) noexcept;
+
+    // Pure connectivity classifier combining physical adapter count, IP default-route
+    // presence, and Windows NCSI state (1 = Internet, 0 = No Internet, -1 = NLM unavailable).
+    static model::ConnectionStatus EvaluateConnectivity(size_t activeAdapterCount,
+                                                        bool   hasDefaultRoute,
+                                                        int    windowsInternetState) noexcept;
 
     // Pure calculation helper: computes clamped Bytes/sec delta between two samples.
     // Clamps to 0.0 when currBytes < prevBytes or elapsedSec <= 0.0 or elapsedSec > 5.0.
@@ -53,13 +60,18 @@ private:
     static const model::AdapterReading* FindReadingByLuid(
         const std::vector<model::AdapterReading>& readings,
         uint64_t                                  interfaceLuid) noexcept;
+    static bool QueryHasDefaultRoute() noexcept;
+    int         QueryWindowsNcsiInternetState(uint64_t nowTick, size_t activeAdapterCount) noexcept;
 
     model::TelemetrySnapshot         prevSnapshot_{};
     model::TelemetrySnapshot         currSnapshot_{};
     std::vector<model::AdapterReading> prevReadings_{};
     std::vector<model::AdapterReading> currReadings_{};
     std::vector<model::AdapterReading> pollScratch_{};
-    bool                             hasPreviousSample_ = false;
+    bool                             hasPreviousSample_    = false;
+    uint64_t                         lastNcsiCheckTickMs_  = 0;
+    size_t                           lastNcsiAdapterCount_ = 0;
+    int                              cachedNcsiState_      = -1;
 };
 
 } // namespace netspeed::telemetry

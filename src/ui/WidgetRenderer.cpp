@@ -195,6 +195,9 @@ bool WidgetRenderer::RenderArgbSurface(int                           width,
 
     const WidgetLayout layout = ComputeRowLayout(width, height, currentDpi_, visibility);
 
+    const bool isOffline   = (speeds.connectionStatus == model::ConnectionStatus::Offline);
+    const bool isLocalOnly = (speeds.connectionStatus == model::ConnectionStatus::LocalOnly);
+
     const std::wstring rawDown =
         speeds.downloadText.empty() ? std::wstring(L"\x2193 0 B/s") : speeds.downloadText;
     const std::wstring rawUp =
@@ -206,20 +209,36 @@ bool WidgetRenderer::RenderArgbSurface(int                           width,
     constexpr UINT kArrowFlags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
     constexpr UINT kValueFlags = DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
 
+    const COLORREF downArrowCol =
+        isOffline ? palette.offlineColor : (isLocalOnly ? palette.warningColor : palette.downloadArrowColor);
+    const COLORREF downTextCol =
+        isOffline ? palette.offlineColor : (isLocalOnly ? palette.warningColor : palette.downloadColor);
+    const COLORREF upArrowCol =
+        isOffline ? palette.offlineColor : (isLocalOnly ? palette.warningColor : palette.uploadArrowColor);
+    const COLORREF upTextCol =
+        isOffline ? palette.uploadColor : (isLocalOnly ? palette.uploadColor : palette.uploadColor);
+
     if (visibility != model::SpeedVisibility::UploadOnly) {
         if (!downRow.arrow.empty()) {
-            CompositeMaskedText(
-                downRow.arrow, layout.downloadArrow, kArrowFlags, palette.downloadArrowColor);
+            CompositeMaskedText(downRow.arrow, layout.downloadArrow, kArrowFlags, downArrowCol);
         }
-        CompositeMaskedText(downRow.value, layout.downloadValue, kValueFlags, palette.downloadColor);
+        CompositeMaskedText(downRow.value, layout.downloadValue, kValueFlags, downTextCol);
     }
 
     if (visibility != model::SpeedVisibility::DownloadOnly) {
-        if (!upRow.arrow.empty()) {
-            CompositeMaskedText(
-                upRow.arrow, layout.uploadArrow, kArrowFlags, palette.uploadArrowColor);
+        const SplitRowText& effectiveUp =
+            (visibility == model::SpeedVisibility::UploadOnly && (isOffline || isLocalOnly))
+                ? downRow
+                : upRow;
+        if (!effectiveUp.arrow.empty()) {
+            CompositeMaskedText(effectiveUp.arrow, layout.uploadArrow, kArrowFlags, upArrowCol);
         }
-        CompositeMaskedText(upRow.value, layout.uploadValue, kValueFlags, palette.uploadColor);
+        CompositeMaskedText(effectiveUp.value,
+                            layout.uploadValue,
+                            kValueFlags,
+                            (visibility == model::SpeedVisibility::UploadOnly && (isOffline || isLocalOnly))
+                                ? downTextCol
+                                : upTextCol);
     }
 
     return true;
@@ -320,6 +339,9 @@ bool WidgetRenderer::PaintToDc(HDC                           targetDc,
 
     WidgetLayout layout = ComputeRowLayout(width, height, currentDpi_, visibility);
 
+    const bool isOffline   = (speeds.connectionStatus == model::ConnectionStatus::Offline);
+    const bool isLocalOnly = (speeds.connectionStatus == model::ConnectionStatus::LocalOnly);
+
     const std::wstring rawDown =
         speeds.downloadText.empty() ? std::wstring(L"\x2193 0 B/s") : speeds.downloadText;
     const std::wstring rawUp =
@@ -331,16 +353,23 @@ bool WidgetRenderer::PaintToDc(HDC                           targetDc,
     constexpr UINT kArrowFlags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
     constexpr UINT kValueFlags = DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
 
+    const COLORREF downArrowCol =
+        isOffline ? palette.offlineColor : (isLocalOnly ? palette.warningColor : palette.downloadArrowColor);
+    const COLORREF downTextCol =
+        isOffline ? palette.offlineColor : (isLocalOnly ? palette.warningColor : palette.downloadColor);
+    const COLORREF upArrowCol =
+        isOffline ? palette.offlineColor : (isLocalOnly ? palette.warningColor : palette.uploadArrowColor);
+
     if (visibility != model::SpeedVisibility::UploadOnly) {
         if (!downRow.arrow.empty()) {
-            SetTextColor(backBufferDc_, palette.downloadArrowColor);
+            SetTextColor(backBufferDc_, downArrowCol);
             DrawTextW(backBufferDc_,
                       downRow.arrow.c_str(),
                       static_cast<int>(downRow.arrow.size()),
                       &layout.downloadArrow,
                       kArrowFlags);
         }
-        SetTextColor(backBufferDc_, palette.downloadColor);
+        SetTextColor(backBufferDc_, downTextCol);
         DrawTextW(backBufferDc_,
                   downRow.value.c_str(),
                   static_cast<int>(downRow.value.size()),
@@ -349,18 +378,25 @@ bool WidgetRenderer::PaintToDc(HDC                           targetDc,
     }
 
     if (visibility != model::SpeedVisibility::DownloadOnly) {
-        if (!upRow.arrow.empty()) {
-            SetTextColor(backBufferDc_, palette.uploadArrowColor);
+        const SplitRowText& effectiveUp =
+            (visibility == model::SpeedVisibility::UploadOnly && (isOffline || isLocalOnly))
+                ? downRow
+                : upRow;
+        if (!effectiveUp.arrow.empty()) {
+            SetTextColor(backBufferDc_, upArrowCol);
             DrawTextW(backBufferDc_,
-                      upRow.arrow.c_str(),
-                      static_cast<int>(upRow.arrow.size()),
+                      effectiveUp.arrow.c_str(),
+                      static_cast<int>(effectiveUp.arrow.size()),
                       &layout.uploadArrow,
                       kArrowFlags);
         }
-        SetTextColor(backBufferDc_, palette.uploadColor);
+        SetTextColor(backBufferDc_,
+                     (visibility == model::SpeedVisibility::UploadOnly && (isOffline || isLocalOnly))
+                         ? downTextCol
+                         : palette.uploadColor);
         DrawTextW(backBufferDc_,
-                  upRow.value.c_str(),
-                  static_cast<int>(upRow.value.size()),
+                  effectiveUp.value.c_str(),
+                  static_cast<int>(effectiveUp.value.size()),
                   &layout.uploadValue,
                   kValueFlags);
     }
@@ -381,12 +417,16 @@ ThemePalette WidgetRenderer::GetPaletteForTheme(model::SystemTheme theme,
         palette.uploadColor        = RGB(68, 68, 68);
         palette.downloadArrowColor = RGB(0, 103, 192);
         palette.uploadArrowColor   = RGB(16, 124, 65);
+        palette.offlineColor       = RGB(196, 43, 28);
+        palette.warningColor       = RGB(178, 108, 0);
         palette.borderColor        = RGB(205, 205, 205);
     } else {
         palette.downloadColor      = RGB(248, 248, 248);
         palette.uploadColor        = RGB(204, 204, 204);
         palette.downloadArrowColor = RGB(118, 205, 255);
         palette.uploadArrowColor   = RGB(130, 224, 158);
+        palette.offlineColor       = RGB(255, 118, 118);
+        palette.warningColor       = RGB(255, 196, 92);
         palette.borderColor        = RGB(72, 72, 72);
     }
     palette.backgroundColor = (mode == model::DisplayMode::Docked)
@@ -445,7 +485,7 @@ SplitRowText WidgetRenderer::SplitSpeedRow(const std::wstring& formattedText) {
     }
 
     const wchar_t first = formattedText[0];
-    if (first == L'\x2193' || first == L'\x2191') {
+    if (first == L'\x2193' || first == L'\x2191' || first == L'\x00D7' || first == L'!') {
         split.arrow = formattedText.substr(0, 1);
         size_t pos  = 1;
         while (pos < formattedText.size() && formattedText[pos] == L' ') {

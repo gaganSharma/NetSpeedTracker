@@ -2,12 +2,23 @@
 
 #include "netspeed/core/Constants.h"
 
+#include <netlistmgr.h>
+
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace netspeed::telemetry {
 
 namespace {
+
+constexpr uint64_t kNcsiRefreshIntervalMs = 2000;
+
+// Inline GUIDs for INetworkListManager so MinGW & MSVC link cleanly without uuid.lib discrepancies.
+constexpr GUID kClsidNetworkListManager = {
+    0xDCB00C01, 0x570F, 0x4A9B, {0x8D, 0x69, 0x19, 0x9F, 0xDB, 0xA5, 0x72, 0x3B}};
+constexpr GUID kIidINetworkListManager = {
+    0xDCB00000, 0x570F, 0x4A9B, {0x8D, 0x69, 0x19, 0x9F, 0xDB, 0xA5, 0x72, 0x3B}};
 
 // RAII guard guaranteeing FreeMibTable is always invoked for GetIfTable2 buffers.
 struct MibTableGuard {
@@ -24,7 +35,130 @@ struct MibTableGuard {
     MibTableGuard& operator=(const MibTableGuard&) = delete;
 };
 
+struct IpForwardTableGuard {
+    PMIB_IPFORWARD_TABLE2 table = nullptr;
+
+    IpForwardTableGuard() = default;
+    ~IpForwardTableGuard() {
+        if (table != nullptr) {
+            FreeMibTable(table);
+        }
+    }
+
+    IpForwardTableGuard(const IpForwardTableGuard&) = delete;
+    IpForwardTableGuard& operator=(const IpForwardTableGuard&) = delete;
+};
+
 } // namespace
+
+bool TelemetryEngine::QueryHasDefaultRoute() noexcept {
+    IpForwardTableGuard guard{};
+    if (GetIpForwardTable2(AF_UNSPEC, &guard.table) != NO_ERROR || guard.table == nullptr) {
+        return true; // Fail open if route table query is restricted
+    }
+
+    const ULONG count = guard.table->NumEntries;
+    for (ULONG i = 0; i < count; ++i) {
+        const MIB_IPFORWARD_ROW2& row = guard.table->Table[i];
+        if (row.DestinationPrefix.PrefixLength != 0) {
+            continue;
+        }
+        if (row.DestinationPrefix.Prefix.si_family == AF_INET ||
+            row.DestinationPrefix.Prefix.si_family == AF_INET6) {
+            if (row.InterfaceLuid.Value != 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+int TelemetryEngine::QueryWindowsNcsiInternetState(uint64_t nowTick,
+                                                   size_t   activeAdapterCount) noexcept {
+    if (activeAdapterCount == 0) {
+        cachedNcsiState_      = 0;
+        lastNcsiCheckTickMs_  = nowTick;
+        lastNcsiAdapterCount_ = 0;
+        return 0;
+    }
+
+    if (lastNcsiCheckTickMs_ != 0 && activeAdapterCount == lastNcsiAdapterCount_ &&
+        nowTick >= lastNcsiCheckTickMs_ &&
+        (nowTick - lastNcsiCheckTickMs_) < kNcsiRefreshIntervalMs) {
+        return cachedNcsiState_;
+    }
+
+    lastNcsiCheckTickMs_  = nowTick;
+    lastNcsiAdapterCount_ = activeAdapterCount;
+
+    HMODULE ole32 = LoadLibraryW(L"ole32.dll");
+    if (ole32 == nullptr) {
+        cachedNcsiState_ = -1;
+        return -1;
+    }
+
+    using CoInitExFn   = HRESULT(WINAPI*)(LPVOID, DWORD);
+    using CoUninitFn   = void(WINAPI*)();
+    using CoCreateFn   = HRESULT(WINAPI*)(REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID*);
+
+    CoInitExFn pCoInit   = nullptr;
+    CoUninitFn pCoUninit = nullptr;
+    CoCreateFn pCoCreate = nullptr;
+
+    auto loadProc = [&](const char* name, auto& fn) {
+        FARPROC raw = GetProcAddress(ole32, name);
+        if (raw != nullptr) {
+            std::memcpy(&fn, &raw, sizeof(fn));
+        }
+    };
+
+    loadProc("CoInitializeEx", pCoInit);
+    loadProc("CoUninitialize", pCoUninit);
+    loadProc("CoCreateInstance", pCoCreate);
+
+    int result = -1;
+    if (pCoInit != nullptr && pCoUninit != nullptr && pCoCreate != nullptr) {
+        const HRESULT initHr    = pCoInit(nullptr, COINIT_APARTMENTTHREADED);
+        const bool    needUninit = (initHr == S_OK || initHr == S_FALSE);
+        if (needUninit || initHr == RPC_E_CHANGED_MODE) {
+            INetworkListManager* nlm = nullptr;
+            const HRESULT        crHr = pCoCreate(kClsidNetworkListManager,
+                                           nullptr,
+                                           CLSCTX_ALL,
+                                           kIidINetworkListManager,
+                                           reinterpret_cast<void**>(&nlm));
+            if (SUCCEEDED(crHr) && nlm != nullptr) {
+                NLM_CONNECTIVITY conn = NLM_CONNECTIVITY_DISCONNECTED;
+                if (SUCCEEDED(nlm->GetConnectivity(&conn))) {
+                    const bool hasInternet =
+                        ((conn & NLM_CONNECTIVITY_IPV4_INTERNET) != 0) ||
+                        ((conn & NLM_CONNECTIVITY_IPV6_INTERNET) != 0);
+                    result = hasInternet ? 1 : 0;
+                }
+                nlm->Release();
+            }
+            if (needUninit) {
+                pCoUninit();
+            }
+        }
+    }
+
+    FreeLibrary(ole32);
+    cachedNcsiState_ = result;
+    return result;
+}
+
+model::ConnectionStatus TelemetryEngine::EvaluateConnectivity(size_t activeAdapterCount,
+                                                              bool   hasDefaultRoute,
+                                                              int    windowsInternetState) noexcept {
+    if (activeAdapterCount == 0 || !hasDefaultRoute) {
+        return model::ConnectionStatus::Offline;
+    }
+    if (windowsInternetState == 0) {
+        return model::ConnectionStatus::LocalOnly;
+    }
+    return model::ConnectionStatus::Online;
+}
 
 const model::TelemetrySnapshot& TelemetryEngine::Update() {
     const uint64_t nowTick = GetTickCount64();
@@ -34,7 +168,8 @@ const model::TelemetrySnapshot& TelemetryEngine::Update() {
     if (status != NO_ERROR || guard.table == nullptr) {
         // Re-baseline cleanly on the next healthy tick rather than emitting a false spike.
         Reset();
-        currSnapshot_.tickTimestampMs = nowTick;
+        currSnapshot_.tickTimestampMs  = nowTick;
+        currSnapshot_.connectionStatus = model::ConnectionStatus::Offline;
         return currSnapshot_;
     }
 
@@ -54,22 +189,38 @@ const model::TelemetrySnapshot& TelemetryEngine::Update() {
         pollScratch_.push_back(reading);
     }
 
-    return IngestSample(nowTick, pollScratch_);
+    const bool hasRoute = !pollScratch_.empty() && QueryHasDefaultRoute();
+    const int  ncsi     = QueryWindowsNcsiInternetState(nowTick, pollScratch_.size());
+    const model::ConnectionStatus connStatus =
+        EvaluateConnectivity(pollScratch_.size(), hasRoute, ncsi);
+
+    return IngestSample(nowTick, pollScratch_, connStatus);
 }
 
 const model::TelemetrySnapshot& TelemetryEngine::IngestSample(
     uint64_t                                  tickTimestampMs,
-    const std::vector<model::AdapterReading>& readings) {
+    const std::vector<model::AdapterReading>& readings,
+    model::ConnectionStatus                   connectionStatus) {
     prevSnapshot_ = currSnapshot_;
 
     currReadings_.assign(readings.begin(), readings.end());
 
     model::TelemetrySnapshot next{};
-    next.tickTimestampMs = tickTimestampMs;
+    next.tickTimestampMs    = tickTimestampMs;
+    next.activeAdapterCount = currReadings_.size();
+    next.connectionStatus   = currReadings_.empty() ? model::ConnectionStatus::Offline : connectionStatus;
 
     for (const auto& reading : currReadings_) {
         next.totalInOctets  += reading.inOctets;
         next.totalOutOctets += reading.outOctets;
+    }
+
+    if (next.connectionStatus == model::ConnectionStatus::Offline) {
+        // Clear reading baseline while offline so reconnecting re-baselines without spiking.
+        prevReadings_.clear();
+        currSnapshot_      = next;
+        hasPreviousSample_ = false;
+        return currSnapshot_;
     }
 
     if (hasPreviousSample_ && tickTimestampMs > prevSnapshot_.tickTimestampMs) {
@@ -113,12 +264,15 @@ const model::TelemetrySnapshot& TelemetryEngine::GetLatestSnapshot() const noexc
 }
 
 void TelemetryEngine::Reset() noexcept {
-    prevSnapshot_      = {};
-    currSnapshot_      = {};
+    prevSnapshot_         = {};
+    currSnapshot_         = {};
     prevReadings_.clear();
     currReadings_.clear();
     pollScratch_.clear();
-    hasPreviousSample_ = false;
+    hasPreviousSample_    = false;
+    lastNcsiCheckTickMs_  = 0;
+    lastNcsiAdapterCount_ = 0;
+    cachedNcsiState_      = -1;
 }
 
 bool TelemetryEngine::IsQualifyingAdapter(const MIB_IF_ROW2& row) noexcept {
@@ -130,6 +284,9 @@ bool TelemetryEngine::IsQualifyingAdapter(const MIB_IF_ROW2& row) noexcept {
         return false;
     }
     if (row.OperStatus != IfOperStatusUp) {
+        return false;
+    }
+    if (row.MediaConnectState == MediaConnectStateDisconnected) {
         return false;
     }
     if (row.Type == IF_TYPE_SOFTWARE_LOOPBACK || row.Type == IF_TYPE_TUNNEL) {
@@ -193,6 +350,17 @@ std::wstring TelemetryEngine::FormatSpeed(double bytesPerSec, model::SpeedUnit u
 model::FormattedSpeeds TelemetryEngine::FormatSnapshot(const model::TelemetrySnapshot& snapshot,
                                                        model::SpeedUnit                unit) {
     model::FormattedSpeeds formatted{};
+    formatted.connectionStatus = snapshot.connectionStatus;
+    if (snapshot.connectionStatus == model::ConnectionStatus::Offline) {
+        formatted.downloadText = L"\x00D7 Offline";
+        formatted.uploadText   = L"\x00D7 No Net";
+        return formatted;
+    }
+    if (snapshot.connectionStatus == model::ConnectionStatus::LocalOnly) {
+        formatted.downloadText = L"! No Net";
+        formatted.uploadText   = L"LAN Only";
+        return formatted;
+    }
     formatted.downloadText = L"\x2193 " + FormatSpeed(snapshot.downloadBps, unit);
     formatted.uploadText   = L"\x2191 " + FormatSpeed(snapshot.uploadBps, unit);
     return formatted;

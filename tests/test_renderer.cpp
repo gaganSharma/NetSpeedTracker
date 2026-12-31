@@ -288,6 +288,20 @@ void TestOffscreenDibRenderingAndCache() {
                    88, 36, ctx, speeds, DisplayMode::Docked, netspeed::model::SpeedVisibility::UploadOnly),
                "RenderArgbSurface_UploadOnlySuccess");
 
+    // 4c. Offline and LocalOnly states render cleanly on ARGB and DIB surfaces
+    FormattedSpeeds offlineSpeeds{};
+    offlineSpeeds.downloadText     = L"\x00D7 Offline";
+    offlineSpeeds.uploadText       = L"\x00D7 No Net";
+    offlineSpeeds.connectionStatus = netspeed::model::ConnectionStatus::Offline;
+    ExpectTrue(renderer.RenderArgbSurface(88, 36, ctx, offlineSpeeds, DisplayMode::Docked),
+               "RenderArgbSurface_OfflineSuccess");
+    ExpectTrue(renderer.PaintToDc(dib.dc, 88, 36, ctx, offlineSpeeds, DisplayMode::Docked),
+               "PaintToDc_OfflineSuccess");
+
+    const auto splitOffline = WidgetRenderer::SplitSpeedRow(L"\x00D7 Offline");
+    ExpectTrue(splitOffline.arrow == L"\x00D7" && splitOffline.value == L"Offline",
+               "SplitSpeedRow_OfflineGlyphSplit");
+
     // 5. Clean GDI teardown on Shutdown()
     renderer.Shutdown();
     ExpectTrue(!renderer.HasFont(), "Renderer_ShutdownReleasesFont");

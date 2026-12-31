@@ -231,14 +231,22 @@ std::string CommandCenter::FormatSnapshotJson(const model::TelemetrySnapshot& sn
     const std::string downFmt = SparklineRenderer::FormatSpeedUtf8(snapshot.downloadBps, unit);
     const std::string upFmt   = SparklineRenderer::FormatSpeedUtf8(snapshot.uploadBps, unit);
 
+    const char* statusStr = "online";
+    if (snapshot.connectionStatus == model::ConnectionStatus::Offline) {
+        statusStr = "offline";
+    } else if (snapshot.connectionStatus == model::ConnectionStatus::LocalOnly) {
+        statusStr = "no_internet";
+    }
+
     char buffer[512]{};
     std::snprintf(buffer,
                   sizeof(buffer),
-                  "{\"tick_ms\":%llu,\"valid\":%s,\"unit\":\"%s\","
+                  "{\"tick_ms\":%llu,\"valid\":%s,\"status\":\"%s\",\"unit\":\"%s\","
                   "\"download_bps\":%.2f,\"upload_bps\":%.2f,"
                   "\"download_formatted\":\"%s\",\"upload_formatted\":\"%s\"}",
                   static_cast<unsigned long long>(snapshot.tickTimestampMs),
                   snapshot.isValidDelta ? "true" : "false",
+                  statusStr,
                   (unit == model::SpeedUnit::BitsPerSec) ? "bits_per_sec" : "bytes_per_sec",
                   snapshot.downloadBps,
                   snapshot.uploadBps,
@@ -478,7 +486,12 @@ int CommandCenter::RunSnapshot(const CliOptions& options) {
     } else {
         const std::string down = SparklineRenderer::FormatSpeedUtf8(snapshot.downloadBps, unit);
         const std::string up   = SparklineRenderer::FormatSpeedUtf8(snapshot.uploadBps, unit);
-        std::cout << "Download: " << down << "  |  Upload: " << up
+        const char*       st   = (snapshot.connectionStatus == model::ConnectionStatus::Offline)
+                                     ? "Offline"
+                                     : ((snapshot.connectionStatus == model::ConnectionStatus::LocalOnly)
+                                            ? "No Internet"
+                                            : "Online");
+        std::cout << "Status: " << st << "  |  Download: " << down << "  |  Upload: " << up
                   << "  |  Valid: " << (snapshot.isValidDelta ? "yes" : "no") << "\n";
     }
     return 0;

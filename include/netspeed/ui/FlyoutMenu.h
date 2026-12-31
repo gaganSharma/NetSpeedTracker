@@ -64,6 +64,7 @@ struct FlyoutPalette {
     COLORREF buttonActive      = RGB(0, 103, 192);
     COLORREF buttonActiveTx    = RGB(255, 255, 255);
     COLORREF dangerHover       = RGB(180, 48, 48);
+    COLORREF warningAccent     = RGB(245, 186, 76);
     COLORREF gridLine          = RGB(62, 62, 62);
 };
 
@@ -125,9 +126,10 @@ struct FlyoutViewModel {
     model::DashboardTab                   activeTab       = model::DashboardTab::Network;
     model::DashboardMode                  dashboardMode   = model::DashboardMode::Flyout;
     model::DisplayMode                    displayMode     = model::DisplayMode::Docked;
-    model::SpeedUnit                      speedUnit       = model::SpeedUnit::BytesPerSec;
-    model::SpeedVisibility                speedVisibility = model::SpeedVisibility::Both;
-    model::SystemTheme                    theme           = model::SystemTheme::Dark;
+    model::SpeedUnit                      speedUnit        = model::SpeedUnit::BytesPerSec;
+    model::SpeedVisibility                speedVisibility  = model::SpeedVisibility::Both;
+    model::ConnectionStatus               connectionStatus = model::ConnectionStatus::Online;
+    model::SystemTheme                    theme            = model::SystemTheme::Dark;
     int                                   dpiScale        = constants::kBaseDpi;
     model::ActivityViewMode               activityView    = model::ActivityViewMode::ByApp;
     model::ActivityFilter                 activityFilter  = model::ActivityFilter::All;
